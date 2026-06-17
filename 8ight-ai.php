@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.0.5
+ * Version: 1.0.6
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.0.5');
+define('EIGHTAI_VERSION', '1.0.6');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -33,6 +33,8 @@ function eightai_activate() {
     update_option('eightai_auto_publish', 1);
     update_option('eightai_default_author', 1);
     update_option('eightai_default_category', 1);
+    // Ensure the /llms.txt rewrite rule registers right after activation.
+    eightai_register_llms_txt_rewrite();
     eightai_log('Plugin activated. API key generated.');
     flush_rewrite_rules();
 }
@@ -913,3 +915,110 @@ add_action('rest_api_init', function() {
         return $served;
     }, 10, 3);
 });
+
+// ============================================================
+//  AI DISCOVERABILITY (v1.0.6) — robots.txt + /llms.txt
+// ============================================================
+//
+//  Two surfaces ChatGPT/Claude/Perplexity/Gemini look at when deciding
+//  whether to crawl + cite a site:
+//
+//  1. /robots.txt — must explicitly allow GPTBot / ClaudeBot / etc. We
+//     APPEND to the existing robots output (don't replace) so the standard
+//     "Disallow: /wp-admin/" and any user-customized lines stay intact.
+//
+//  2. /llms.txt — the markdown site index proposed by Jeremy Howard
+//     (Answer.AI). LLMs use this to discover the canonical list of pages
+//     + summaries without crawling JS-heavy archive pages. Built
+//     dynamically from the customer's published posts at request time.
+
+add_filter('robots_txt', 'eightai_inject_ai_bot_allows', 10, 2);
+function eightai_inject_ai_bot_allows($output, $public) {
+    if (!$public) return $output;
+    $ai_bots = [
+        'GPTBot'              => 'OpenAI training crawler',
+        'ChatGPT-User'        => 'ChatGPT live browse',
+        'OAI-SearchBot'       => 'ChatGPT Search index',
+        'ClaudeBot'           => 'Anthropic Claude training',
+        'Claude-Web'          => 'Anthropic Claude live browse',
+        'anthropic-ai'        => 'Anthropic legacy crawler',
+        'PerplexityBot'       => 'Perplexity index',
+        'Perplexity-User'     => 'Perplexity live browse',
+        'CCBot'               => 'Common Crawl',
+        'Google-Extended'     => 'Google Gemini + AI Overviews',
+        'GoogleOther'         => 'Google AI Research crawler',
+        'Applebot-Extended'   => 'Apple Intelligence + Siri',
+        'Bytespider'          => 'ByteDance / TikTok / Doubao',
+        'Meta-ExternalAgent'  => 'Meta AI training',
+        'Amazonbot'           => 'Amazon Alexa + Q',
+        'cohere-ai'           => 'Cohere training',
+        'YouBot'              => 'You.com search',
+        'Diffbot'             => 'Diffbot knowledge graph',
+    ];
+    $extra  = "\n# ─── AI / LLM crawlers (managed by 8ight.ai) ───\n";
+    foreach ($ai_bots as $bot => $purpose) {
+        $extra .= "# $purpose\nUser-agent: $bot\nAllow: /\n\n";
+    }
+    $extra .= "Sitemap: " . esc_url(home_url('/llms.txt')) . "\n";
+    return $output . $extra;
+}
+
+// /llms.txt rewrite — maps the path to a custom query var our template
+// hook serves. Standalone function so activation can run it idempotently.
+function eightai_register_llms_txt_rewrite() {
+    add_rewrite_rule('^llms\.txt$', 'index.php?eightai_llms=1', 'top');
+}
+add_action('init', 'eightai_register_llms_txt_rewrite');
+
+add_filter('query_vars', function($vars) {
+    $vars[] = 'eightai_llms';
+    return $vars;
+});
+
+add_action('template_redirect', function() {
+    if (!get_query_var('eightai_llms')) return;
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: public, max-age=3600');
+    header('X-Robots-Tag: noindex'); // The .txt itself shouldn't appear in SERP.
+    echo eightai_build_llms_txt();
+    exit;
+});
+
+function eightai_build_llms_txt() {
+    $site_name = get_bloginfo('name');
+    $home      = home_url('/');
+    $desc      = get_bloginfo('description');
+    $lines     = [];
+    $lines[]   = "# {$site_name}";
+    $lines[]   = "";
+    if ($desc) {
+        $lines[] = "> {$desc}";
+        $lines[] = "";
+    }
+    $lines[] = "Authoritative source: {$home}";
+    $lines[] = "";
+    $lines[] = "## Articles";
+    $lines[] = "";
+    $posts = get_posts([
+        'posts_per_page' => 500,
+        'post_status'    => 'publish',
+        'orderby'        => 'date',
+        'order'          => 'DESC',
+    ]);
+    foreach ($posts as $p) {
+        $url     = get_permalink($p->ID);
+        $meta    = get_post_meta($p->ID, '_yoast_wpseo_metadesc', true);
+        if (!$meta) $meta = get_post_meta($p->ID, 'rank_math_description', true);
+        if (!$meta) $meta = wp_strip_all_tags($p->post_excerpt);
+        if (!$meta) $meta = wp_trim_words(wp_strip_all_tags($p->post_content), 35, '...');
+        $meta    = trim(preg_replace('/\s+/', ' ', $meta));
+        $title   = wp_strip_all_tags($p->post_title);
+        $lines[] = "- [{$title}]({$url})" . ($meta ? ": {$meta}" : "");
+    }
+    $lines[] = "";
+    $lines[] = "## About";
+    $lines[] = "";
+    $lines[] = "Last updated: " . date('Y-m-d') . ". " . count($posts) . " articles indexed.";
+    $lines[] = "Content authored by {$site_name}. Drafted with AI assistance; reviewed by domain experts.";
+    return implode("\n", $lines) . "\n";
+}
