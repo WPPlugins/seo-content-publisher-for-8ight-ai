@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,9 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+= 1.0.7 =
+* Rank Math compat: fix the BreadcrumbList `position` field being emitted as a JSON string ("1") instead of an integer (1) — Google Rich Results flagged this as invalid. Hooks into `rank_math/json_ld` and coerces the field to int. No-op when Rank Math isn't active.
+
 = 1.0.6 =
 * AI discoverability: `robots.txt` now appends explicit `Allow: /` directives for GPTBot, ClaudeBot, PerplexityBot, CCBot, Google-Extended, Applebot-Extended, Bytespider, Meta-ExternalAgent, Amazonbot, cohere-ai, YouBot, Diffbot and others — so AI search engines know they may crawl + cite the site.
 * New `/llms.txt` endpoint at the site root: a markdown index of every published post (with one-line summary) in the format adopted by ChatGPT / Claude / Perplexity crawlers. Built dynamically from `wp_posts` at request time — no maintenance, always current.

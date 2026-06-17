@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.0.6
+ * Version: 1.0.7
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.0.6');
+define('EIGHTAI_VERSION', '1.0.7');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -983,6 +983,31 @@ add_action('template_redirect', function() {
     echo eightai_build_llms_txt();
     exit;
 });
+
+// Rank Math compat: older Rank Math versions emit BreadcrumbList ListItem
+// `position` as a JSON string ("1") instead of an integer (1), which Google's
+// Rich Results validator flags as invalid. We hook into the `rank_math/json_ld`
+// filter, walk the BreadcrumbList items, and coerce `position` to int. Safe
+// no-op when the filter is absent (Rank Math not installed / disabled).
+add_filter('rank_math/json_ld', 'eightai_fix_rank_math_breadcrumb_position', 10, 2);
+function eightai_fix_rank_math_breadcrumb_position($data, $jsonld = null) {
+    if (!is_array($data)) return $data;
+    foreach ($data as $key => &$node) {
+        if (!is_array($node)) continue;
+        // BreadcrumbList may be at the top level OR inside @graph entries.
+        $is_breadcrumb = (isset($node['@type']) && $node['@type'] === 'BreadcrumbList');
+        if ($is_breadcrumb && isset($node['itemListElement']) && is_array($node['itemListElement'])) {
+            foreach ($node['itemListElement'] as &$item) {
+                if (isset($item['position']) && !is_int($item['position'])) {
+                    $item['position'] = intval($item['position']);
+                }
+            }
+            unset($item);
+        }
+    }
+    unset($node);
+    return $data;
+}
 
 function eightai_build_llms_txt() {
     $site_name = get_bloginfo('name');
