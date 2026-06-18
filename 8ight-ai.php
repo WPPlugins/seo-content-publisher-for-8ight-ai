@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.0.7
+ * Version: 1.0.8
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.0.7');
+define('EIGHTAI_VERSION', '1.0.8');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -983,6 +983,150 @@ add_action('template_redirect', function() {
     echo eightai_build_llms_txt();
     exit;
 });
+
+// ============================================================
+//  NATIVE SCHEMA INJECTION (v1.0.8) — for sites WITHOUT Yoast / Rank Math
+// ============================================================
+//
+//  Customers running Yoast SEO or Rank Math already get rich Article +
+//  Breadcrumb + Organization schema injected for them. But customers WITHOUT
+//  an SEO plugin (e.g. INLM, plenty of small sites) had ZERO structured
+//  data on their pages — invisible to ChatGPT / Claude / Perplexity / Google
+//  AI Mode. This emits a minimal Article + BreadcrumbList + LocalBusiness
+//  + WebSite graph for those sites, ONLY when no competing plugin is active.
+
+function eightai_has_other_seo_schema() {
+    // Returns true if Yoast or Rank Math (or SEOPress, AIOSEO) is active +
+    // emitting schema — in which case we skip our own to avoid duplicates.
+    if (defined('WPSEO_VERSION') || function_exists('YoastSEO')) return true;        // Yoast
+    if (defined('RANK_MATH_VERSION') || class_exists('RankMath\\Helper')) return true; // Rank Math
+    if (defined('SEOPRESS_VERSION')) return true;                                     // SEOPress
+    if (defined('AIOSEO_VERSION') || class_exists('AIOSEO\\Plugin\\AIOSEO')) return true; // All in One SEO
+    return false;
+}
+
+add_action('wp_head', 'eightai_emit_schema_graph', 5);
+function eightai_emit_schema_graph() {
+    // Only emit if no other SEO plugin handles schema for this post.
+    if (eightai_has_other_seo_schema()) return;
+    if (is_admin()) return;
+
+    $site_name = get_bloginfo('name');
+    $home      = home_url('/');
+    $desc      = get_bloginfo('description');
+    $site_id   = $home . '#website';
+    $org_id    = $home . '#org';
+
+    $graph = [];
+
+    // WebSite + Organization (site-wide, every page)
+    $graph[] = [
+        '@type'    => 'WebSite',
+        '@id'      => $site_id,
+        'url'      => $home,
+        'name'     => $site_name,
+        'description' => $desc,
+        'publisher' => ['@id' => $org_id],
+    ];
+
+    // Organization / LocalBusiness — promote to LocalBusiness when we have
+    // a phone or address stored on the plugin options (set via 8ight.ai
+    // dashboard at customer onboarding).
+    $phone   = trim((string) get_option('eightai_business_phone', ''));
+    $address = trim((string) get_option('eightai_business_address', ''));
+    $area    = trim((string) get_option('eightai_business_service_area', ''));
+    $is_local = $phone || $address || $area;
+    $org_node = [
+        '@type' => $is_local ? 'LocalBusiness' : 'Organization',
+        '@id'   => $org_id,
+        'name'  => $site_name,
+        'url'   => $home,
+    ];
+    $logo = get_option('eightai_business_logo_url', '');
+    if ($logo) $org_node['logo'] = ['@type' => 'ImageObject', 'url' => $logo, 'inLanguage' => get_bloginfo('language')];
+    if ($phone)   $org_node['telephone'] = $phone;
+    if ($address) $org_node['address'] = ['@type' => 'PostalAddress', 'streetAddress' => $address];
+    if ($area)    $org_node['areaServed'] = $area;
+    $graph[] = $org_node;
+
+    // Per-post: Article + BreadcrumbList + WebPage
+    if (is_singular('post')) {
+        global $post;
+        $url = get_permalink($post->ID);
+        $title = wp_strip_all_tags($post->post_title);
+        $thumb = get_the_post_thumbnail_url($post->ID, 'full');
+        $author_name = get_the_author_meta('display_name', $post->post_author);
+
+        $page_id = $url . '#webpage';
+        $art_id  = $url . '#article';
+        $bc_id   = $url . '#breadcrumb';
+
+        $graph[] = [
+            '@type'      => 'WebPage',
+            '@id'        => $page_id,
+            'url'        => $url,
+            'name'       => $title,
+            'isPartOf'   => ['@id' => $site_id],
+            'inLanguage' => get_bloginfo('language'),
+            'breadcrumb' => ['@id' => $bc_id],
+            'datePublished' => mysql2date('c', $post->post_date_gmt, false),
+            'dateModified'  => mysql2date('c', $post->post_modified_gmt, false),
+        ];
+
+        $art = [
+            '@type'         => 'Article',
+            '@id'           => $art_id,
+            'headline'      => $title,
+            'datePublished' => mysql2date('c', $post->post_date_gmt, false),
+            'dateModified'  => mysql2date('c', $post->post_modified_gmt, false),
+            'mainEntityOfPage' => ['@id' => $page_id],
+            'isPartOf'      => ['@id' => $page_id],
+            'author'        => ['@type' => 'Person', 'name' => $author_name ?: $site_name],
+            'publisher'     => ['@id' => $org_id],
+            'inLanguage'    => get_bloginfo('language'),
+        ];
+        if ($thumb) $art['image'] = [$thumb];
+        $excerpt = trim(get_post_meta($post->ID, '_yoast_wpseo_metadesc', true));
+        if (!$excerpt) $excerpt = trim(get_post_meta($post->ID, 'rank_math_description', true));
+        if (!$excerpt) $excerpt = trim($post->post_excerpt);
+        if ($excerpt) $art['description'] = wp_strip_all_tags($excerpt);
+        $graph[] = $art;
+
+        $graph[] = [
+            '@type' => 'BreadcrumbList',
+            '@id'   => $bc_id,
+            'itemListElement' => [
+                ['@type' => 'ListItem', 'position' => 1, 'name' => 'Home', 'item' => $home],
+                ['@type' => 'ListItem', 'position' => 2, 'name' => 'Blog', 'item' => $home . 'blog/'],
+                ['@type' => 'ListItem', 'position' => 3, 'name' => $title, 'item' => $url],
+            ],
+        ];
+    }
+
+    $doc = ['@context' => 'https://schema.org', '@graph' => $graph];
+    $json = wp_json_encode($doc, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    // Output: a clean ld+json block. Class lets the publish endpoint identify
+    // our schema if it needs to be inspected/replaced later.
+    echo "\n<script type=\"application/ld+json\" class=\"eightai-schema-graph\">{$json}</script>\n";
+}
+
+// REST endpoint to push the LocalBusiness metadata from the 8ight.ai dashboard
+// to the plugin. Customer-side data lives in `eightai_business_*` options.
+add_action('rest_api_init', function() {
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/business-info', [
+        'methods'             => 'POST',
+        'callback'            => 'eightai_set_business_info',
+        'permission_callback' => 'eightai_auth',
+    ]);
+});
+function eightai_set_business_info($request) {
+    $params = $request->get_json_params();
+    if (isset($params['phone']))        update_option('eightai_business_phone', sanitize_text_field($params['phone']));
+    if (isset($params['address']))      update_option('eightai_business_address', sanitize_text_field($params['address']));
+    if (isset($params['service_area'])) update_option('eightai_business_service_area', sanitize_text_field($params['service_area']));
+    if (isset($params['logo_url']))     update_option('eightai_business_logo_url', esc_url_raw($params['logo_url']));
+    return rest_ensure_response(['success' => true]);
+}
 
 // Rank Math compat: older Rank Math versions emit BreadcrumbList ListItem
 // `position` as a JSON string ("1") instead of an integer (1), which Google's

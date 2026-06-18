@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.7
+Stable tag: 1.0.8
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,11 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+= 1.0.8 =
+* Native schema injection for sites WITHOUT an SEO plugin (e.g. Yoast/Rank Math/SEOPress/AIOSEO). The plugin now emits a clean Article + BreadcrumbList + WebPage + Organization/LocalBusiness + WebSite @graph in <head> so ChatGPT / Claude / Perplexity / Gemini / Google AI Mode can extract rich citations from these sites.
+* Auto-detects competing SEO plugins and skips injection when present — no duplicate or conflicting schema.
+* New `/wp-json/8ight-ai/v1/business-info` endpoint lets the 8ight.ai dashboard push phone / address / service-area / logo to the plugin, which then promotes Organization → LocalBusiness automatically.
+
 = 1.0.7 =
 * Rank Math compat: fix the BreadcrumbList `position` field being emitted as a JSON string ("1") instead of an integer (1) — Google Rich Results flagged this as invalid. Hooks into `rank_math/json_ld` and coerces the field to int. No-op when Rank Math isn't active.
 
