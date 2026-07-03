@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.0.8
+ * Version: 1.0.9
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.0.8');
+define('EIGHTAI_VERSION', '1.0.9');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -253,6 +253,15 @@ function eightai_publish_args() {
         // (e.g. unbounded H1 widths in third-party themes) per-customer
         // without requiring child-theme or theme-file edits.
         'head_css'         => ['required' => false, 'type' => 'string'],
+        // JSON-LD schemas to inject at <head> render-time on this specific
+        // post. Bypasses wp_kses_post() (which strips <script> from body
+        // content). Stored as post_meta and emitted from a wp_head hook.
+        // Accepts either an array of pre-serialized JSON strings, or an
+        // array of objects (which we json_encode). Common types:
+        // Service, FAQPage, HowTo, Product, Review, VideoObject.
+        // These are ADDED to whatever schema graph the site's SEO plugin
+        // (Yoast, Rank Math, etc.) already emits — NOT a replacement.
+        'schemas'          => ['required' => false, 'type' => 'array'],
     ];
 }
 
@@ -411,6 +420,33 @@ function eightai_publish_post(WP_REST_Request $request) {
             update_post_meta($post_id, '_8ight_head_css', wp_strip_all_tags((string) $params['head_css']));
         } else {
             delete_post_meta($post_id, '_8ight_head_css');
+        }
+    }
+
+    // Per-post JSON-LD schemas. Sanitize each entry: reject anything that
+    // doesn't parse as JSON, drop entries that aren't objects, cap total size
+    // at 32KB to protect page weight. Passing an empty array clears them.
+    if (array_key_exists('schemas', $params)) {
+        $incoming = is_array($params['schemas']) ? $params['schemas'] : [];
+        $clean = [];
+        $total_bytes = 0;
+        foreach ($incoming as $entry) {
+            $json = null;
+            if (is_string($entry)) {
+                $decoded = json_decode($entry, true);
+                if (is_array($decoded) && isset($decoded['@type'])) $json = wp_json_encode($decoded);
+            } elseif (is_array($entry) && isset($entry['@type'])) {
+                $json = wp_json_encode($entry);
+            }
+            if ($json === null || $json === false) continue;
+            $total_bytes += strlen($json);
+            if ($total_bytes > 32768) break;
+            $clean[] = $json;
+        }
+        if (!empty($clean)) {
+            update_post_meta($post_id, '_8ight_extra_schemas', $clean);
+        } else {
+            delete_post_meta($post_id, '_8ight_extra_schemas');
         }
     }
 
@@ -1003,6 +1039,30 @@ function eightai_has_other_seo_schema() {
     if (defined('SEOPRESS_VERSION')) return true;                                     // SEOPress
     if (defined('AIOSEO_VERSION') || class_exists('AIOSEO\\Plugin\\AIOSEO')) return true; // All in One SEO
     return false;
+}
+
+// Emit per-post EXTRA JSON-LD schemas stored in `_8ight_extra_schemas`.
+// Runs regardless of whether Yoast / RankMath / SEOPress / AIOSEO is present
+// — the graph they emit is generic (Article, WebPage, Organization). This
+// hook is for the ADDITIONAL schemas that GEO strategy demands (Service,
+// FAQPage per-post, HowTo, Product, Review) and which SEO plugins don't
+// generate automatically. Priority 6 so it runs immediately after the
+// primary graph (priority 5) — search bots parse them in DOM order.
+add_action('wp_head', 'eightai_emit_extra_schemas', 6);
+function eightai_emit_extra_schemas() {
+    if (is_admin()) return;
+    if (!is_singular()) return;
+    global $post;
+    if (!$post) return;
+    $schemas = get_post_meta($post->ID, '_8ight_extra_schemas', true);
+    if (!is_array($schemas) || empty($schemas)) return;
+    foreach ($schemas as $json) {
+        if (!is_string($json) || $json === '') continue;
+        // Trust — content was already validated as parseable JSON at save
+        // time. wp_kses is NOT applied to wp_head output, so <script> tags
+        // survive intact.
+        echo "\n<script type=\"application/ld+json\">" . $json . "</script>";
+    }
 }
 
 add_action('wp_head', 'eightai_emit_schema_graph', 5);
