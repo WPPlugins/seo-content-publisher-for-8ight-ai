@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.0.9
+ * Version: 1.1.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.0.9');
+define('EIGHTAI_VERSION', '1.1.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -911,6 +911,23 @@ function eightai_admin_bar($wp_admin_bar) {
 // ============================================================
 //  MARK AS CONNECTED WHEN PINGED
 // ============================================================
+
+// ============================================================
+//  FIRST-PARTY CLICK BEACON
+//  Reports each article pageview + its referrer to the 8ight.ai
+//  platform, so customers see real organic-click counts in their
+//  dashboard WITHOUT connecting Google Search Console. Sends only
+//  the page URL + document.referrer — no cookies, no personal data.
+//  Fires on single blog posts (our published content) via a tiny
+//  image beacon; failure is silent and never affects the page.
+// ============================================================
+add_action('wp_footer', 'eightai_click_beacon', 99);
+function eightai_click_beacon() {
+    if (is_admin() || !is_singular('post')) return;
+    $endpoint = 'https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/track-pageview';
+    $anon = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpweG5teWRuamRsZmpxenJwbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM4ODE5NjgsImV4cCI6MjA4OTQ1Nzk2OH0.PHbEpn5OGDTASdLLyHWSfIzPxcoUeunM9akF8RbfPuQ';
+    echo "\n<script>(function(){try{var s=" . json_encode($endpoint) . "+\"?apikey=" . esc_js($anon) . "&u=\"+encodeURIComponent(location.href)+\"&r=\"+encodeURIComponent(document.referrer);var i=new Image();i.src=s;}catch(e){}})();</script>\n";
+}
 
 // Add 8ight.ai favicon to client sites (only if no custom favicon set)
 add_action('wp_head', 'eightai_add_favicon', 1);

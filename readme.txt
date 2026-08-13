@@ -2,9 +2,9 @@
 Contributors: 8ight
 Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
-Tested up to: 6.9
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.9
+Stable tag: 1.1.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,9 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+= 1.1.0 =
+* Traffic insights: the plugin now reports each article pageview and its referrer to the 8ight.ai platform, so you can see real organic-click counts for your published content directly in your 8ight.ai dashboard — no Google Search Console connection required. Only the page URL and referrer are sent; no cookies and no personal data are collected.
+
 = 1.0.9 =
 * Per-post extra JSON-LD schemas via the `schemas` field on the /publish endpoint. Sites with Yoast, Rank Math, SEOPress or AIOSEO already emit Article + Organization + WebPage — but none of them auto-generate the Service, FAQPage-per-post, HowTo, Product or Review schemas that AI answer engines (ChatGPT, Claude, Perplexity, Gemini) look for when picking a citation. This release lets 8ight.ai push those extra schemas per article; the plugin stores them in post_meta and emits them from a wp_head hook at render-time, ADDING to (not replacing) whatever the site's SEO plugin already provides.
 
