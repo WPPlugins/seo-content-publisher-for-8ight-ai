@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.1.0');
+define('EIGHTAI_VERSION', '1.2.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -118,6 +118,25 @@ function eightai_register_routes() {
     register_rest_route(EIGHTAI_API_NAMESPACE, '/site-info', [
         'methods'             => 'GET',
         'callback'            => 'eightai_site_info',
+        'permission_callback' => 'eightai_auth',
+    ]);
+
+    // Health — remote diagnostics for fleet audits: version, indexability,
+    // sitemap reality vs published counts, active SEO stack. Added in 1.2.0
+    // after a fleet audit found a customer noindexed for weeks with nobody
+    // able to see it remotely.
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/health', [
+        'methods'             => 'GET',
+        'callback'            => 'eightai_health',
+        'permission_callback' => 'eightai_auth',
+    ]);
+
+    // Fix settings — the small set of remote repairs the platform may need:
+    // blog_public (a site was silently noindexed by this exact switch) and a
+    // sitemap cache flush. Auth'd like everything else.
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/fix-settings', [
+        'methods'             => 'POST',
+        'callback'            => 'eightai_fix_settings',
         'permission_callback' => 'eightai_auth',
     ]);
 
@@ -461,6 +480,12 @@ function eightai_publish_post(WP_REST_Request $request) {
         update_post_meta($post_id, 'rank_math_description', $params['meta_description']);
         update_post_meta($post_id, 'rank_math_focus_keyword', $params['focus_keyword'] ?? '');
     }
+
+    // Flush the SEO plugin's sitemap cache so the new post appears immediately.
+    // Fleet audit 2026-08-23: Rank Math's internal sitemap cache went stale on
+    // multiple sites (57 published posts, 6 in the sitemap) because nothing
+    // invalidated it after our inserts.
+    eightai_flush_sitemap_cache();
 
     eightai_log("Post {$action}: [{$slug}] ID:{$post_id}");
 
@@ -911,6 +936,64 @@ function eightai_admin_bar($wp_admin_bar) {
 // ============================================================
 //  MARK AS CONNECTED WHEN PINGED
 // ============================================================
+
+// ============================================================
+//  HEALTH + REMOTE REPAIR (1.2.0)
+// ============================================================
+
+/** Flush whichever SEO plugin's sitemap cache is present. Safe no-op otherwise. */
+function eightai_flush_sitemap_cache() {
+    if (class_exists('\\RankMath\\Sitemap\\Cache') && method_exists('\\RankMath\\Sitemap\\Cache', 'invalidate_storage')) {
+        \RankMath\Sitemap\Cache::invalidate_storage();
+    }
+    if (function_exists('do_action')) {
+        do_action('rank_math/sitemap/invalidate');
+    }
+    if (class_exists('WPSEO_Sitemaps_Cache') && method_exists('WPSEO_Sitemaps_Cache', 'clear')) {
+        WPSEO_Sitemaps_Cache::clear();
+    }
+}
+
+function eightai_health() {
+    $counts = wp_count_posts('post');
+    $seo = 'none';
+    if (defined('RANK_MATH_VERSION')) $seo = 'rank-math ' . RANK_MATH_VERSION;
+    elseif (defined('WPSEO_VERSION')) $seo = 'yoast ' . WPSEO_VERSION;
+    elseif (defined('AIOSEO_VERSION')) $seo = 'aioseo ' . AIOSEO_VERSION;
+    return rest_ensure_response([
+        'success'        => true,
+        'plugin_version' => EIGHTAI_VERSION,
+        'wp_version'     => get_bloginfo('version'),
+        'blog_public'    => (int) get_option('blog_public'),
+        'posts_published'=> (int) $counts->publish,
+        'seo_plugin'     => $seo,
+        'permalinks'     => get_option('permalink_structure') ?: 'plain',
+        'site_url'       => home_url('/'),
+    ]);
+}
+
+function eightai_fix_settings(WP_REST_Request $request) {
+    $params  = $request->get_json_params() ?: [];
+    $applied = [];
+    if (array_key_exists('blog_public', $params)) {
+        update_option('blog_public', (int) (bool) $params['blog_public']);
+        $applied['blog_public'] = (int) get_option('blog_public');
+    }
+    if (!empty($params['flush_sitemap'])) {
+        eightai_flush_sitemap_cache();
+        $applied['flush_sitemap'] = true;
+    }
+    eightai_log('fix-settings applied: ' . wp_json_encode($applied));
+    return rest_ensure_response(['success' => true, 'applied' => $applied]);
+}
+
+// Keep this plugin current on its own: fleet audit 2026-08-23 found sites on
+// three different plugin versions (older ones missing the beacon entirely).
+// Opting our basename into WP auto-updates makes 1.2.0 the last manual rollout.
+add_filter('auto_update_plugin', function ($update, $item) {
+    if (isset($item->plugin) && $item->plugin === plugin_basename(__FILE__)) return true;
+    return $update;
+}, 10, 2);
 
 // ============================================================
 //  FIRST-PARTY CLICK BEACON
