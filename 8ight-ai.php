@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.2.0');
+define('EIGHTAI_VERSION', '1.3.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -1010,6 +1010,27 @@ function eightai_click_beacon() {
     $endpoint = 'https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/track-pageview';
     $anon = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpweG5teWRuamRsZmpxenJwbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM4ODE5NjgsImV4cCI6MjA4OTQ1Nzk2OH0.PHbEpn5OGDTASdLLyHWSfIzPxcoUeunM9akF8RbfPuQ';
     echo "\n<script>(function(){try{var s=" . json_encode($endpoint) . "+\"?apikey=" . esc_js($anon) . "&u=\"+encodeURIComponent(location.href)+\"&r=\"+encodeURIComponent(document.referrer);var i=new Image();i.src=s;}catch(e){}})();</script>\n";
+}
+
+// ============================================================
+//  SITE-WIDE PAGEVIEW BEACON (added 1.3.0)
+//  The click beacon above fires only on single posts, so the
+//  homepage and every service page were invisible to analytics.
+//  This prints on EVERY front-end page and posts {h, p, r} as
+//  text/plain (no CORS preflight) to the page-beacon function,
+//  which resolves the site by hostname. navigator.sendBeacon
+//  survives navigation; fetch keepalive is the fallback. No
+//  cookies, no personal data, silent on failure.
+// ============================================================
+add_action('wp_footer', 'eightai_page_beacon', 99);
+function eightai_page_beacon() {
+    if (is_admin()) return;
+    $endpoint = 'https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/page-beacon';
+    echo "\n<script>(function(){try{var d=JSON.stringify({h:location.hostname,p:location.pathname,r:document.referrer||''});"
+       . "var u=" . wp_json_encode($endpoint) . ";"
+       . "if(navigator.sendBeacon){navigator.sendBeacon(u,new Blob([d],{type:'text/plain'}));}"
+       . "else{fetch(u,{method:'POST',body:d,headers:{'Content-Type':'text/plain'},keepalive:true}).catch(function(){});}"
+       . "}catch(e){}})();</script>\n";
 }
 
 // Add 8ight.ai favicon to client sites (only if no custom favicon set)
