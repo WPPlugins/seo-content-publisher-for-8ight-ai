@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.3.0
+ * Version: 1.3.1
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.3.0');
+define('EIGHTAI_VERSION', '1.3.1');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -316,8 +316,17 @@ function eightai_publish_post(WP_REST_Request $request) {
             if ($cat) {
                 $cat_ids[] = $cat->term_id;
             } else {
-                $new_cat = wp_insert_category(['cat_name' => sanitize_text_field($cat_name)]);
-                if (!is_wp_error($new_cat)) $cat_ids[] = $new_cat;
+                // wp_insert_category() lives in wp-admin/includes/taxonomy.php, which is
+                // NOT loaded on REST requests: the first article that named a category
+                // the site did not have yet took the whole request down with a fatal
+                // (2026-09-04, "Call to undefined function wp_insert_category"). wp_insert_term()
+                // is core and always loaded.
+                $new_cat = wp_insert_term(sanitize_text_field($cat_name), 'category');
+                if (!is_wp_error($new_cat) && !empty($new_cat['term_id'])) {
+                    $cat_ids[] = intval($new_cat['term_id']);
+                } elseif (is_wp_error($new_cat) && !empty($new_cat->error_data['term_exists'])) {
+                    $cat_ids[] = intval($new_cat->error_data['term_exists']);
+                }
             }
         }
     }
