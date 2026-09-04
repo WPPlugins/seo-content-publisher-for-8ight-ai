@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.3.1
+ * Version: 1.3.2
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.3.1');
+define('EIGHTAI_VERSION', '1.3.2');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -432,6 +432,23 @@ function eightai_publish_post(WP_REST_Request $request) {
         );
         if ($image_id && !is_wp_error($image_id)) {
             set_post_thumbnail($post_id, $image_id);
+            // Point the social preview at the same image. Rank Math and Yoast
+            // keep their own Open Graph image meta; once one is stored, the
+            // featured image no longer wins, so a hero replaced after the first
+            // publish left the OLD photo as the Facebook/LinkedIn thumbnail
+            // (2026-09-04, The Facial Lounge shared a stock spa photo while the
+            // page showed the real branded hero).
+            $src = wp_get_attachment_url($image_id);
+            if ($src) {
+                update_post_meta($post_id, 'rank_math_facebook_image', $src);
+                update_post_meta($post_id, 'rank_math_facebook_image_id', $image_id);
+                update_post_meta($post_id, 'rank_math_twitter_image', $src);
+                update_post_meta($post_id, 'rank_math_twitter_image_id', $image_id);
+                update_post_meta($post_id, '_yoast_wpseo_opengraph-image', $src);
+                update_post_meta($post_id, '_yoast_wpseo_opengraph-image-id', $image_id);
+                update_post_meta($post_id, '_yoast_wpseo_twitter-image', $src);
+                update_post_meta($post_id, '_yoast_wpseo_twitter-image-id', $image_id);
+            }
         }
     }
 
