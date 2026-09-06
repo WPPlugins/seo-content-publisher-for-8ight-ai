@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.3.3
+ * Version: 1.3.4
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.3.3');
+define('EIGHTAI_VERSION', '1.3.4');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -512,6 +512,9 @@ function eightai_publish_post(WP_REST_Request $request) {
     // multiple sites (57 published posts, 6 in the sitemap) because nothing
     // invalidated it after our inserts.
     eightai_flush_sitemap_cache();
+    // The words and the picture are on the server; make sure a visitor is not
+    // still being handed yesterday's cached copy of them.
+    eightai_purge_page_cache();
 
     eightai_log("Post {$action}: [{$slug}] ID:{$post_id}");
 
@@ -968,6 +971,41 @@ function eightai_admin_bar($wp_admin_bar) {
 // ============================================================
 
 /** Flush whichever SEO plugin's sitemap cache is present. Safe no-op otherwise. */
+/**
+ * Purge the site's PAGE cache.
+ *
+ * We flushed the SEO sitemap cache after every write but never the page cache,
+ * so on a cached host the customer kept being served the old HTML. Found
+ * 2026-09-06: a customer's Blog page was fixed and LiteSpeed went on serving
+ * the broken copy to every visitor, and the same staleness can hide a replaced
+ * hero image on any article we republish. Fires the documented purge hook of
+ * each common cache and does nothing where that plugin is absent.
+ */
+function eightai_purge_page_cache() {
+    $purged = [];
+    // LiteSpeed (very common on Hostinger).
+    if (defined('LSCWP_V') || class_exists('LiteSpeed\\Purge') || has_action('litespeed_purge_all')) {
+        do_action('litespeed_purge_all');
+        $purged[] = 'litespeed';
+    }
+    // WP Rocket.
+    if (function_exists('rocket_clean_domain')) { rocket_clean_domain(); $purged[] = 'wp-rocket'; }
+    // W3 Total Cache.
+    if (function_exists('w3tc_flush_all')) { w3tc_flush_all(); $purged[] = 'w3tc'; }
+    // WP Super Cache.
+    if (function_exists('wp_cache_clear_cache')) { wp_cache_clear_cache(); $purged[] = 'wp-super-cache'; }
+    // WP Fastest Cache.
+    if (class_exists('WpFastestCache') && method_exists('WpFastestCache', 'deleteCache')) {
+        (new WpFastestCache())->deleteCache(true); $purged[] = 'wp-fastest-cache';
+    }
+    // SiteGround Optimizer.
+    if (function_exists('sg_cachepress_purge_cache')) { sg_cachepress_purge_cache(); $purged[] = 'siteground'; }
+    // Autoptimize, Cache Enabler, Swift and friends all listen on this.
+    do_action('cache_enabler_clear_complete_cache');
+    if (function_exists('wp_cache_flush')) { wp_cache_flush(); }
+    return $purged;
+}
+
 function eightai_flush_sitemap_cache() {
     if (class_exists('\\RankMath\\Sitemap\\Cache') && method_exists('\\RankMath\\Sitemap\\Cache', 'invalidate_storage')) {
         \RankMath\Sitemap\Cache::invalidate_storage();
@@ -1030,6 +1068,7 @@ function eightai_fix_settings(WP_REST_Request $request) {
         // The blog index moved; permalinks and any cached sitemap must follow.
         flush_rewrite_rules(false);
         eightai_flush_sitemap_cache();
+        $applied['purged'] = eightai_purge_page_cache();
     }
     // The site tagline shows up in search results and in the iOS web-app title,
     // so a stale claim there (a trade the business is not licensed for, say)
@@ -1041,6 +1080,9 @@ function eightai_fix_settings(WP_REST_Request $request) {
     if (!empty($params['flush_sitemap'])) {
         eightai_flush_sitemap_cache();
         $applied['flush_sitemap'] = true;
+    }
+    if (!empty($params['purge_cache'])) {
+        $applied['purged'] = eightai_purge_page_cache();
     }
     // Always report the current state, so one call both fixes and verifies.
     $applied['now'] = [
