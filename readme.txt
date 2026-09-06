@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.4
+Stable tag: 1.3.5
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,10 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+
+= 1.3.5 =
+* Added: a lead form you can place on any page with [8ight_lead_form] - name, phone and an optional message, with the campaign details of the click recorded alongside the enquiry, and a redirect to your own thank-you page once it has actually sent.
+* Added: a page can be published as noindex, so a thank-you or confirmation page stays out of search results and out of your sitemap.
 
 = 1.3.4 =
 * Fixed: on sites with a page cache (LiteSpeed, WP Rocket, W3 Total Cache and others), a newly published or updated article could keep showing the old version to visitors. The page cache is now cleared automatically after every publish.
