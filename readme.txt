@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.2
+Stable tag: 1.3.3
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,9 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+
+= 1.3.3 =
+* Fixed: on some themes the Blog page opened empty even though articles were published, because the theme's archive template replaced the page's own content. The blog index setting can now be corrected from your 8ight.AI dashboard, and the site tagline can be kept accurate too.
 
 = 1.3.2 =
 * Fixed: when an article's main image was replaced after publishing, the old image stayed as the social-share preview on Facebook and LinkedIn. The share image now always matches the image on the page.

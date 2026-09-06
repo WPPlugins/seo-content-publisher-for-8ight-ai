@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.3.2
+ * Version: 1.3.3
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.3.2');
+define('EIGHTAI_VERSION', '1.3.3');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -1005,10 +1005,51 @@ function eightai_fix_settings(WP_REST_Request $request) {
         update_option('blog_public', (int) (bool) $params['blog_public']);
         $applied['blog_public'] = (int) get_option('blog_public');
     }
+    /* The blog index. When a page is set as "Posts page" in Settings > Reading,
+       WordPress throws away that page's own content and hands the URL to the
+       theme's archive template — and a theme whose archive renders nothing
+       leaves the customer with an empty blog. That is exactly what happened on
+       a customer site 2026-09-06: 31 live posts, a listing page we had built,
+       and a Blog link that opened to nothing. Reading the value is also useful
+       on its own, so a report can spot the same trap on any other site.
+       Pass 0 (or null) to clear it, or a published page's ID to set it. */
+    if (array_key_exists('page_for_posts', $params)) {
+        $want = $params['page_for_posts'];
+        if ($want === null || $want === '' || (int) $want === 0) {
+            update_option('page_for_posts', 0);
+            $applied['page_for_posts'] = 0;
+        } else {
+            $pid = (int) $want;
+            $page = get_post($pid);
+            if (!$page || $page->post_type !== 'page' || $page->post_status !== 'publish') {
+                return new WP_Error('bad_page', 'page_for_posts must be the ID of a published page, or 0 to clear it.', ['status' => 400]);
+            }
+            update_option('page_for_posts', $pid);
+            $applied['page_for_posts'] = (int) get_option('page_for_posts');
+        }
+        // The blog index moved; permalinks and any cached sitemap must follow.
+        flush_rewrite_rules(false);
+        eightai_flush_sitemap_cache();
+    }
+    // The site tagline shows up in search results and in the iOS web-app title,
+    // so a stale claim there (a trade the business is not licensed for, say)
+    // is a real truth problem and not only cosmetic.
+    if (array_key_exists('blogdescription', $params)) {
+        update_option('blogdescription', sanitize_text_field((string) $params['blogdescription']));
+        $applied['blogdescription'] = get_option('blogdescription');
+    }
     if (!empty($params['flush_sitemap'])) {
         eightai_flush_sitemap_cache();
         $applied['flush_sitemap'] = true;
     }
+    // Always report the current state, so one call both fixes and verifies.
+    $applied['now'] = [
+        'blog_public'     => (int) get_option('blog_public'),
+        'page_for_posts'  => (int) get_option('page_for_posts'),
+        'page_on_front'   => (int) get_option('page_on_front'),
+        'show_on_front'   => get_option('show_on_front'),
+        'blogdescription' => get_option('blogdescription'),
+    ];
     eightai_log('fix-settings applied: ' . wp_json_encode($applied));
     return rest_ensure_response(['success' => true, 'applied' => $applied]);
 }
