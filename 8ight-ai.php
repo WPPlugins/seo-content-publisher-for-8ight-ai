@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.3.5
+ * Version: 1.4.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.3.5');
+define('EIGHTAI_VERSION', '1.4.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -125,6 +125,11 @@ function eightai_register_routes() {
     // sitemap reality vs published counts, active SEO stack. Added in 1.2.0
     // after a fleet audit found a customer noindexed for weeks with nobody
     // able to see it remotely.
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/indexnow', [
+        'methods'             => 'POST',
+        'callback'            => 'eightai_rest_indexnow',
+        'permission_callback' => 'eightai_auth',
+    ]);
     register_rest_route(EIGHTAI_API_NAMESPACE, '/health', [
         'methods'             => 'GET',
         'callback'            => 'eightai_health',
@@ -1032,6 +1037,10 @@ function eightai_flush_sitemap_cache() {
     }
 }
 
+function eightai_indexnow_status() {
+    $log = get_option('eightai_indexnow_log', []);
+    return ['key_url' => 'https://' . eightai_indexnow_host() . '/' . eightai_indexnow_key() . '.txt', 'last' => (is_array($log) && $log) ? $log[0] : null];
+}
 function eightai_health() {
     $counts = wp_count_posts('post');
     $seo = 'none';
@@ -1042,6 +1051,7 @@ function eightai_health() {
         'success'        => true,
         'plugin_version' => EIGHTAI_VERSION,
         'wp_version'     => get_bloginfo('version'),
+        'indexnow'       => eightai_indexnow_status(),
         'blog_public'    => (int) get_option('blog_public'),
         'posts_published'=> (int) $counts->publish,
         'seo_plugin'     => $seo,
@@ -1687,4 +1697,115 @@ function eightai_build_llms_txt() {
     $lines[] = "Last updated: " . date('Y-m-d') . ". " . count($posts) . " articles indexed.";
     $lines[] = "Content authored by {$site_name}. Drafted with AI assistance; reviewed by domain experts.";
     return implode("\n", $lines) . "\n";
+}
+
+
+// ============================================================
+//  INDEXNOW (1.4.0)
+//  Tells Bing, Yandex, Seznam, Naver (and the AI assistants that read Bing's
+//  index) about a page the moment it goes live, instead of waiting for the
+//  next crawl. Google does not take IndexNow; it keeps finding pages through
+//  the sitemap and internal links. A key file on this site is the proof of
+//  ownership; nothing else changes.
+// ============================================================
+
+function eightai_indexnow_key() {
+    $k = get_option('eightai_indexnow_key');
+    if (!$k || !preg_match('/^[a-f0-9]{32}$/', $k)) {
+        $k = bin2hex(random_bytes(16));
+        update_option('eightai_indexnow_key', $k, false);
+    }
+    return $k;
+}
+
+function eightai_indexnow_host() {
+    $h = parse_url(home_url('/'), PHP_URL_HOST);
+    return $h ? strtolower($h) : '';
+}
+
+// the proof file: https://<site>/<key>.txt (no rewrite rule needed)
+add_action('template_redirect', function () {
+    $path = trim((string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH), '/');
+    if ($path === '' || substr($path, -4) !== '.txt') return;
+    $key = get_option('eightai_indexnow_key');
+    if (!$key || $path !== $key . '.txt') return;
+    status_header(200);
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: public, max-age=86400');
+    echo $key;
+    exit;
+}, 0);
+
+function eightai_indexnow_submit(array $urls, $why = '') {
+    $host = eightai_indexnow_host();
+    $urls = array_values(array_unique(array_filter(array_map('strval', $urls), function ($u) use ($host) {
+        $h = parse_url($u, PHP_URL_HOST);
+        return $h && strtolower($h) === $host;
+    })));
+    if (!$urls) return ['ok' => false, 'why' => $why, 'sent' => 0, 'note' => 'nothing to send'];
+    if (get_option('blog_public') === '0') return ['ok' => false, 'why' => $why, 'sent' => 0, 'note' => 'site is set to discourage search engines'];
+    $key = eightai_indexnow_key();
+    $out = ['why' => $why, 'sent' => 0, 'batches' => [], 'at' => gmdate('c')];
+    foreach (array_chunk($urls, 500) as $batch) {
+        $r = wp_remote_post('https://api.indexnow.org/indexnow', [
+            'timeout' => 15,
+            'headers' => ['Content-Type' => 'application/json; charset=utf-8'],
+            'body'    => wp_json_encode([
+                'host'        => $host,
+                'key'         => $key,
+                'keyLocation' => 'https://' . $host . '/' . $key . '.txt',
+                'urlList'     => array_values($batch),
+            ]),
+        ]);
+        $code = is_wp_error($r) ? 0 : (int) wp_remote_retrieve_response_code($r);
+        $ok   = in_array($code, [200, 202], true);
+        $out['batches'][] = [
+            'urls'  => count($batch),
+            'http'  => $code,
+            'ok'    => $ok,
+            'error' => is_wp_error($r) ? $r->get_error_message() : ($ok ? '' : substr((string) wp_remote_retrieve_body($r), 0, 200)),
+        ];
+        if ($ok) $out['sent'] += count($batch);
+    }
+    $out['ok']    = $out['sent'] > 0;
+    $out['first'] = array_slice($urls, 0, 5);
+    $log = get_option('eightai_indexnow_log', []);
+    if (!is_array($log)) $log = [];
+    array_unshift($log, $out);
+    update_option('eightai_indexnow_log', array_slice($log, 0, 20), false);
+    eightai_log('IndexNow ' . $why . ': ' . $out['sent'] . ' url(s), http ' . implode(',', array_map(function ($b) { return $b['http']; }, $out['batches'])));
+    return $out;
+}
+
+// every post or page that goes live or changes, whoever published it
+add_action('transition_post_status', function ($new, $old, $post) {
+    static $done = [];
+    if ($new !== 'publish' || !$post || !in_array($post->post_type, ['post', 'page'], true)) return;
+    if (!is_post_type_viewable($post->post_type) || isset($done[$post->ID])) return;
+    if (get_post_meta($post->ID, '_8ight_noindex', true)) return;
+    $done[$post->ID] = true;
+    $url = get_permalink($post);
+    if ($url) eightai_indexnow_submit([$url], $old === 'publish' ? 'updated ' . $post->post_type : 'published ' . $post->post_type);
+}, 20, 3);
+
+// on demand from the platform: a list of URLs, or everything modified in the last N days
+function eightai_rest_indexnow(WP_REST_Request $request) {
+    $params = $request->get_json_params() ?: [];
+    $urls   = [];
+    if (!empty($params['urls']) && is_array($params['urls'])) $urls = array_map('strval', $params['urls']);
+    $days = isset($params['recent_days']) ? max(1, min(365, (int) $params['recent_days'])) : 0;
+    if ($days) {
+        $q = new WP_Query([
+            'post_type' => ['post', 'page'], 'post_status' => 'publish', 'posts_per_page' => 2000, 'fields' => 'ids', 'no_found_rows' => true,
+            'date_query' => [['column' => 'post_modified_gmt', 'after' => $days . ' days ago']],
+        ]);
+        foreach ($q->posts as $id) {
+            if (get_post_meta($id, '_8ight_noindex', true)) continue;
+            $u = get_permalink($id);
+            if ($u) $urls[] = $u;
+        }
+    }
+    $res = eightai_indexnow_submit($urls, $days ? 'platform sweep ' . $days . 'd' : 'platform list');
+    $res['key_url'] = 'https://' . eightai_indexnow_host() . '/' . eightai_indexnow_key() . '.txt';
+    return rest_ensure_response($res);
 }
