@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.4.0
+ * Version: 1.5.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.4.0');
+define('EIGHTAI_VERSION', '1.5.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -57,7 +57,7 @@ add_action('rest_api_init', function() {
     remove_filter('rest_pre_serve_request', 'rest_send_cors_headers');
     add_filter('rest_pre_serve_request', function($value) {
         $origin = get_http_origin();
-        $allowed = ['https://8ight-app.vercel.app', 'https://8ight.ai'];
+        $allowed = ['https://app.8ight.ai', 'https://8ight-app.vercel.app', 'https://8ight.ai'];
         if (in_array($origin, $allowed) || strpos($origin, 'vercel.app') !== false) {
             header('Access-Control-Allow-Origin: ' . $origin);
         } else {
@@ -760,50 +760,93 @@ function eightai_admin_menu() {
     add_action('admin_enqueue_scripts', function($admin_hook) use ($hook) {
         if ($admin_hook !== $hook) return;
 
+        /* The page wears the 8ight.ai system (1.5.0): paper ground, ink rules,
+           white frames with a hard shadow, lime for the one action, violet for
+           emphasis, a mono face for labels. No web fonts are loaded on a
+           customer's admin; the stack uses Inter where it is installed. */
         wp_register_style('eightai-admin', false);
         wp_enqueue_style('eightai-admin');
         wp_add_inline_style('eightai-admin', '
-            #eightai-wrap{max-width:780px;margin:30px auto;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
-            .eightai-header{display:flex;align-items:center;gap:14px;margin-bottom:28px;padding-bottom:20px;border-bottom:1px solid #e2e8f0;}
-            .eightai-logo{display:flex;align-items:center;gap:10px;}
-            .eightai-logo img{width:48px;height:48px;border-radius:12px;display:block;}
-            .eightai-logo-text{font-size:24px;font-weight:800;color:#1877F2;letter-spacing:-1px;}
-            .eightai-logo-text span{color:#0f172a;}
-            .eightai-version{background:#e8f0fe;color:#1877F2;font-size:11px;font-weight:700;padding:3px 10px;border-radius:100px;}
-            .eightai-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:24px;margin-bottom:20px;}
-            .eightai-card h3{font-size:15px;font-weight:700;color:#0f172a;margin-bottom:4px;}
-            .eightai-card p{font-size:13px;color:#64748b;margin-bottom:18px;}
-            .key-box{display:flex;align-items:center;gap:10px;background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;padding:12px 16px;}
-            .key-val{font-family:monospace;font-size:13px;color:#1877F2;flex:1;word-break:break-all;}
-            .copy-key-btn{background:#1877F2;color:white;border:none;padding:7px 16px;border-radius:8px;cursor:pointer;font-size:12px;font-weight:700;}
-            .copy-key-btn:hover{background:#0d5bbf;}
-            .endpoint-box{font-family:monospace;font-size:12px;background:#f1f5f9;padding:10px 14px;border-radius:8px;color:#475569;word-break:break-all;margin-top:12px;}
-            .status-connected{display:inline-flex;align-items:center;gap:6px;background:#f0fdf4;color:#16a34a;border:1px solid #bbf7d0;padding:5px 14px;border-radius:100px;font-size:13px;font-weight:600;}
-            .status-pending{display:inline-flex;align-items:center;gap:6px;background:#fef3c7;color:#d97706;border:1px solid #fde68a;padding:5px 14px;border-radius:100px;font-size:13px;font-weight:600;}
-            .field-row{margin-bottom:16px;}
-            .field-row label{display:block;font-size:13px;font-weight:600;color:#0f172a;margin-bottom:6px;}
-            .field-row select,.field-row input[type=text]{width:100%;padding:9px 12px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;}
-            .toggle-wrap{display:flex;align-items:center;gap:12px;}
-            .save-btn{background:#1877F2;color:white;border:none;padding:11px 28px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;}
-            .save-btn:hover{background:#0d5bbf;}
-            .regen-btn{background:none;border:1.5px solid #e2e8f0;color:#64748b;padding:8px 16px;border-radius:8px;font-size:12px;cursor:pointer;}
-            .regen-btn:hover{border-color:#dc2626;color:#dc2626;}
-            .log-row{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:12px;}
-            .log-time{color:#94a3b8;white-space:nowrap;}
-            .log-msg{color:#475569;}
-            .warn-box{background:#fef3c7;border:1px solid #fde68a;border-radius:10px;padding:14px 16px;font-size:13px;color:#92400e;margin-top:12px;}
+            #eightai-wrap{--paper:#f5f3ec;--ink:#0d0e0d;--lime:#d8ff4f;--violet:#8e6dff;--line:#cbc9c0;--dim:#5c5b54;--white:#fff;--mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+              max-width:880px;margin:24px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+              background:var(--paper);border:1px solid var(--ink);border-radius:4px;box-shadow:6px 6px 0 var(--ink);padding:28px 32px 32px;box-sizing:border-box}
+            #eightai-wrap *{box-sizing:border-box}
+            #eightai-wrap h1,#eightai-wrap h2,#eightai-wrap p{color:var(--ink)}
+            .e8-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+            .e8-chip{display:inline-block;background:var(--ink);border-radius:8px;line-height:0}
+            .e8-chip img{height:48px;width:auto;display:block}
+            .e8-status{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+            .e8-pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:var(--white);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--ink)}
+            .e8-pill i{width:8px;height:8px;border-radius:50%;background:var(--lime);border:1px solid var(--ink);display:inline-block}
+            .e8-pill.wait i{background:#ffd23f}
+            .e8-pill.mono{font-family:var(--mono);font-weight:500;letter-spacing:0}
+            .e8-h1{font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:0 0 6px;padding:0}
+            .e8-h1 em{font-style:italic;font-family:Georgia,"Times New Roman",serif;font-weight:400;color:var(--violet)}
+            .e8-lede{margin:0 0 22px;color:var(--dim);font-size:14px;max-width:62ch}
+            .e8-stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--ink);background:var(--white);border-radius:4px;margin-bottom:26px;overflow:hidden}
+            .e8-stat{padding:14px 16px;border-right:1px solid var(--line)}
+            .e8-stat:last-child{border-right:0}
+            .e8-stat b{display:block;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1}
+            .e8-stat span{display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-top:6px;font-family:var(--mono)}
+            .e8-row{display:grid;grid-template-columns:64px 1fr;border-top:1px solid var(--ink);padding:22px 0}
+            .e8-row:last-of-type{border-bottom:1px solid var(--ink)}
+            .e8-n{font-family:var(--mono);font-size:13px;color:var(--dim);padding-top:4px}
+            .e8-row h2{font-size:17px;font-weight:800;letter-spacing:-.01em;margin:0 0 4px;padding:0;grid-column:2}
+            .e8-row p.sub{margin:0 0 14px;color:var(--dim);font-size:13px;grid-column:2}
+            .e8-body{grid-column:2}
+            .e8-frame{background:var(--white);border:1px solid var(--ink);border-radius:4px;box-shadow:4px 4px 0 var(--ink);padding:14px 16px}
+            .e8-key{display:flex;align-items:center;gap:12px}
+            .e8-key code{flex:1;font-family:var(--mono);font-size:13px;word-break:break-all;background:none;padding:0;color:var(--ink)}
+            #eightai-wrap .e8-btn{font:inherit;font-weight:700;font-size:13px;line-height:1.2;border:1px solid var(--ink);border-radius:4px;padding:9px 16px;cursor:pointer;background:var(--white);color:var(--ink);box-shadow:3px 3px 0 var(--ink);transition:transform .08s,box-shadow .08s}
+            #eightai-wrap .e8-btn:hover{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+            #eightai-wrap .e8-btn.go{background:var(--lime)}
+            #eightai-wrap .e8-btn.quiet{box-shadow:none;border-color:var(--line);color:var(--dim);font-weight:600}
+            #eightai-wrap .e8-btn.quiet:hover{transform:none;border-color:var(--ink);color:var(--ink)}
+            .e8-meta{font-family:var(--mono);font-size:12px;color:var(--dim);margin-top:10px;word-break:break-all}
+            .e8-meta b{color:var(--ink);font-weight:600}
+            .e8-note{margin:12px 0;font-size:12.5px;color:var(--dim)}
+            .e8-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+            .e8-field label{display:block;font-size:12px;font-weight:700;margin-bottom:6px;letter-spacing:.02em}
+            #eightai-wrap .e8-field select{width:100%;max-width:none;font:inherit;font-size:13px;padding:8px 12px;border:1px solid var(--ink);border-radius:4px;background:var(--white);color:var(--ink);box-shadow:none;min-height:0;line-height:1.4}
+            .e8-toggle{grid-column:1/-1;display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:4px;background:var(--white);margin:0}
+            #eightai-wrap .e8-toggle input{margin:3px 0 0;width:16px;height:16px;accent-color:var(--ink)}
+            .e8-toggle b{display:block;font-size:13px}
+            .e8-toggle span span{display:block;font-size:12px;color:var(--dim);margin-top:2px;font-weight:400}
+            .e8-actions{grid-column:1/-1;display:flex;gap:10px;align-items:center;margin-top:4px}
+            .e8-facts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:4px;background:var(--white);overflow:hidden}
+            .e8-fact{padding:12px 14px;border-right:1px solid var(--line)}
+            .e8-fact:last-child{border-right:0}
+            .e8-fact span{display:block;font-family:var(--mono);font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+            .e8-fact b{font-size:13px;font-weight:600}
+            .e8-fact b.empty{color:var(--dim);font-weight:400;font-style:italic}
+            .e8-log{border:1px solid var(--line);border-radius:4px;background:var(--white);overflow:hidden}
+            .e8-log div{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px}
+            .e8-log div:first-child{border-top:0}
+            .e8-log time{font-family:var(--mono);color:var(--dim);font-size:12px}
+            .e8-empty{padding:14px;color:var(--dim);font-style:italic;font-size:13px}
+            .e8-steps{margin:0;padding:0;list-style:none;counter-reset:s}
+            .e8-steps li{position:relative;padding:8px 0 8px 40px;font-size:13.5px;border-top:1px solid var(--line);counter-increment:s;margin:0}
+            .e8-steps li:first-child{border-top:0}
+            .e8-steps li:before{content:counter(s,decimal-leading-zero);position:absolute;left:0;top:9px;font-family:var(--mono);font-size:12px;color:var(--violet)}
+            .e8-steps a{color:var(--ink);font-weight:700;text-decoration:underline;text-decoration-color:var(--violet);text-underline-offset:3px}
+            .e8-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:22px;font-family:var(--mono);font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+            .e8-foot a{color:var(--dim)}
+            @media (max-width:782px){#eightai-wrap{padding:20px 16px;margin-right:10px}.e8-stats{grid-template-columns:1fr 1fr}.e8-row{grid-template-columns:1fr}.e8-row h2,.e8-row p.sub,.e8-body{grid-column:1}.e8-n{display:none}.e8-fields,.e8-facts{grid-template-columns:1fr}.e8-fact{border-right:0;border-bottom:1px solid var(--line)}.e8-log div{grid-template-columns:1fr}}
         ');
 
         wp_register_script('eightai-admin', false, array(), EIGHTAI_VERSION, true);
         wp_enqueue_script('eightai-admin');
         wp_add_inline_script('eightai-admin', '
-            function copyApiKey() {
-                var val = document.getElementById("apiKeyVal").textContent;
-                navigator.clipboard.writeText(val);
-                event.target.textContent = "Copied!";
-                event.target.style.background = "#16a34a";
-                setTimeout(function(){ event.target.textContent = "Copy"; event.target.style.background = ""; }, 2000);
-            }
+            document.addEventListener("click", function (e) {
+                var b = e.target.closest && e.target.closest("[data-e8-copy]");
+                if (!b) return;
+                var el = document.getElementById(b.getAttribute("data-e8-copy"));
+                if (!el || !navigator.clipboard) return;
+                navigator.clipboard.writeText(el.textContent.trim()).then(function () {
+                    var was = b.textContent; b.textContent = "Copied";
+                    setTimeout(function () { b.textContent = was; }, 1800);
+                });
+            });
         ');
     });
 }
@@ -825,6 +868,28 @@ function eightai_admin_init() {
     ]);
 }
 
+/** What the platform has done on this site, for the strip at the top of the page. */
+function eightai_site_figures() {
+    global $wpdb;
+    $count = (int) $wpdb->get_var($wpdb->prepare(
+        "SELECT COUNT(DISTINCT pm.post_id) FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = %s AND p.post_status = 'publish'",
+        '_8ight_published_at'
+    ));
+    $last = $wpdb->get_var($wpdb->prepare(
+        "SELECT MAX(pm.meta_value) FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = %s AND p.post_status = 'publish'",
+        '_8ight_published_at'
+    ));
+    $inx = function_exists('eightai_indexnow_status') ? eightai_indexnow_status() : ['last' => null];
+    $inx_at = (is_array($inx['last']) && !empty($inx['last']['at'])) ? $inx['last']['at'] : '';
+    return ['count' => $count, 'last' => $last ? substr($last, 0, 10) : '', 'indexnow' => $inx_at ? substr($inx_at, 0, 10) : ''];
+}
+
+function eightai_short_date($ymd) {
+    if (!$ymd) return '';
+    $t = strtotime($ymd);
+    return $t ? date_i18n('M j', $t) : $ymd;
+}
+
 function eightai_settings_page() {
     $api_key     = get_option('eightai_api_key');
     $site_url    = get_home_url();
@@ -835,12 +900,14 @@ function eightai_settings_page() {
     $auto        = get_option('eightai_auto_publish', 1);
     $def_author  = get_option('eightai_default_author', 1);
     $def_cat     = get_option('eightai_default_category', 1);
+    $connected   = (bool) get_option('eightai_connected');
+    $notice      = '';
 
     if (isset($_POST['eightai_regenerate_key']) && check_admin_referer('eightai_regen')) {
         $new_key = eightai_generate_key();
         update_option('eightai_api_key', $new_key);
         $api_key = $new_key;
-        echo '<div class="notice notice-success"><p>✅ New API key generated. Update it in your 8ight.AI dashboard.</p></div>';
+        $notice  = 'A new key was made. Paste it into your 8ight.AI dashboard; the old one no longer works.';
     }
 
     if (isset($_POST['eightai_save']) && check_admin_referer('eightai_save')) {
@@ -850,114 +917,135 @@ function eightai_settings_page() {
         $auto       = isset($_POST['eightai_auto_publish']) ? 1 : 0;
         $def_author = isset($_POST['eightai_default_author']) ? intval($_POST['eightai_default_author']) : 1;
         $def_cat    = isset($_POST['eightai_default_category']) ? intval($_POST['eightai_default_category']) : 1;
-        echo '<div class="notice notice-success"><p>✅ Settings saved.</p></div>';
+        $notice     = 'Saved.';
     }
+
+    $fig     = eightai_site_figures();
+    $phone   = trim((string) get_option('eightai_business_phone', ''));
+    $address = trim((string) get_option('eightai_business_address', ''));
+    $area    = trim((string) get_option('eightai_business_service_area', ''));
+
+    if ($notice) echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($notice) . '</p></div>';
     ?>
     <div id="eightai-wrap">
-      <div class="eightai-header">
-        <div class="eightai-logo">
-          <img src="<?php echo esc_url(EIGHTAI_PLUGIN_URL . 'assets/logo.png'); ?>" alt="8ight.AI" />
-          <span class="eightai-logo-text">8ight<span>.AI</span></span>
-        </div>
-        <div class="eightai-version">v<?php echo esc_html(EIGHTAI_VERSION); ?></div>
-        <div style="margin-left:auto">
-          <?php if(get_option('eightai_connected')): ?>
-            <span class="status-connected">● Connected</span>
+      <div class="e8-top">
+        <span class="e8-chip"><img src="<?php echo esc_url(EIGHTAI_PLUGIN_URL . 'assets/logo-chip.png'); ?>" alt="8ight.AI" /></span>
+        <div class="e8-status">
+          <?php if ($connected): ?>
+            <span class="e8-pill"><i></i>Connected</span>
           <?php else: ?>
-            <span class="status-pending">● Awaiting connection</span>
+            <span class="e8-pill wait"><i></i>Waiting for the dashboard</span>
           <?php endif; ?>
+          <span class="e8-pill mono">v<?php echo esc_html(EIGHTAI_VERSION); ?></span>
         </div>
       </div>
 
-      <!-- API Key -->
-      <div class="eightai-card">
-        <h3>🔑 Your API Key</h3>
-        <p>Copy this key and paste it in your 8ight.AI dashboard under Settings → Integrations.</p>
-        <div class="key-box">
-          <span class="key-val" id="apiKeyVal"><?php echo esc_html($api_key); ?></span>
-          <button class="copy-key-btn" onclick="copyApiKey()">Copy</button>
-        </div>
-        <div class="endpoint-box">
-          📡 Endpoint: <?php echo esc_url($endpoint); ?>
-        </div>
-        <div class="warn-box" style="margin-top:14px">
-          ⚠️ Keep your API key private. Do not share it publicly. If compromised, regenerate it below.
-        </div>
-        <form method="post" style="margin-top:14px">
-          <?php wp_nonce_field('eightai_regen'); ?>
-          <button type="submit" name="eightai_regenerate_key" class="regen-btn">↻ Regenerate API Key</button>
-        </form>
+      <h1 class="e8-h1">Your site, <em>publishing itself.</em></h1>
+      <p class="e8-lede">8ight.AI writes, illustrates and publishes articles straight into this WordPress site, tells the search engines the moment a page changes, and keeps your business details in every piece. Nothing here needs touching day to day.</p>
+
+      <div class="e8-stats">
+        <div class="e8-stat"><b><?php echo esc_html(number_format_i18n($fig['count'])); ?></b><span>articles published</span></div>
+        <div class="e8-stat"><b><?php echo $fig['last'] ? esc_html(eightai_short_date($fig['last'])) : '&ndash;'; ?></b><span>last article</span></div>
+        <div class="e8-stat"><b><?php echo $fig['indexnow'] ? esc_html(eightai_short_date($fig['indexnow'])) : '&ndash;'; ?></b><span>last IndexNow push</span></div>
+        <div class="e8-stat"><b><?php echo $auto ? 'On' : 'Off'; ?></b><span>auto publish</span></div>
       </div>
 
-      <!-- Settings -->
-      <div class="eightai-card">
-        <h3>⚙️ Settings</h3>
-        <p>Configure how 8ight.AI publishes content to your site.</p>
-        <form method="post">
-          <?php wp_nonce_field('eightai_save'); ?>
+      <section class="e8-row">
+        <div class="e8-n">01</div>
+        <h2>Connection</h2>
+        <p class="sub">This key lets the 8ight.AI platform publish to this site and nowhere else. It is already in your dashboard; you only need it again if you reconnect.</p>
+        <div class="e8-body">
+          <div class="e8-frame">
+            <div class="e8-key"><code id="apiKeyVal"><?php echo esc_html($api_key); ?></code><button type="button" class="e8-btn" data-e8-copy="apiKeyVal">Copy</button></div>
+            <div class="e8-meta"><b>Endpoint</b> <?php echo esc_html($endpoint); ?></div>
+          </div>
+          <p class="e8-note">Keep the key private. If it ever leaks, make a new one and paste it into the dashboard; the old one stops working at once.</p>
+          <form method="post">
+            <?php wp_nonce_field('eightai_regen'); ?>
+            <button type="submit" name="eightai_regenerate_key" class="e8-btn quiet" onclick="return confirm('Make a new key? The current one stops working and the dashboard needs the new one.');">Regenerate key</button>
+          </form>
+        </div>
+      </section>
 
-          <div class="field-row">
-            <div class="toggle-wrap">
-              <input type="checkbox" id="eightai_auto_publish" name="eightai_auto_publish" value="1" <?php checked($auto, 1); ?> />
-              <label for="eightai_auto_publish" style="margin-bottom:0;font-weight:600">Auto-publish articles immediately</label>
+      <section class="e8-row">
+        <div class="e8-n">02</div>
+        <h2>Publishing</h2>
+        <p class="sub">How new articles land on the site.</p>
+        <div class="e8-body">
+          <form method="post">
+            <?php wp_nonce_field('eightai_save'); ?>
+            <div class="e8-fields">
+              <label class="e8-toggle" for="eightai_auto_publish">
+                <input type="checkbox" id="eightai_auto_publish" name="eightai_auto_publish" value="1" <?php checked($auto, 1); ?> />
+                <span><b>Publish articles as soon as they arrive</b><span>Off means every article waits as a draft for you to press Publish.</span></span>
+              </label>
+              <div class="e8-field">
+                <label for="eightai_default_author">Author shown on articles</label>
+                <select id="eightai_default_author" name="eightai_default_author">
+                  <?php foreach($users as $u): ?>
+                    <option value="<?php echo esc_attr($u->ID); ?>" <?php selected($def_author, $u->ID); ?>><?php echo esc_html($u->display_name . ' (' . implode(', ', $u->roles) . ')'); ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+              <div class="e8-field">
+                <label for="eightai_default_category">Default category</label>
+                <select id="eightai_default_category" name="eightai_default_category">
+                  <?php foreach($categories as $cat): ?>
+                    <option value="<?php echo esc_attr($cat->term_id); ?>" <?php selected($def_cat, $cat->term_id); ?>><?php echo esc_html($cat->name); ?></option>
+                  <?php endforeach; ?>
+                </select>
+              </div>
+              <div class="e8-actions"><button type="submit" name="eightai_save" class="e8-btn go">Save</button></div>
             </div>
-            <p style="font-size:12px;color:#94a3b8;margin-top:4px;margin-bottom:0">When disabled, articles will be saved as Draft for your review.</p>
+          </form>
+        </div>
+      </section>
+
+      <section class="e8-row">
+        <div class="e8-n">03</div>
+        <h2>Business details</h2>
+        <p class="sub">What the platform prints on every article and page. Change them in your 8ight.AI dashboard under My business and they update here.</p>
+        <div class="e8-body">
+          <div class="e8-facts">
+            <div class="e8-fact"><span>Phone</span><?php echo $phone ? '<b>' . esc_html($phone) . '</b>' : '<b class="empty">not set yet</b>'; ?></div>
+            <div class="e8-fact"><span>Address</span><?php echo $address ? '<b>' . esc_html($address) . '</b>' : '<b class="empty">not set yet</b>'; ?></div>
+            <div class="e8-fact"><span>Service area</span><?php echo $area ? '<b>' . esc_html($area) . '</b>' : '<b class="empty">not set yet</b>'; ?></div>
           </div>
+        </div>
+      </section>
 
-          <div class="field-row">
-            <label for="eightai_default_author">Default Author</label>
-            <select id="eightai_default_author" name="eightai_default_author">
-              <?php foreach($users as $u): ?>
-                <option value="<?php echo esc_attr($u->ID); ?>" <?php selected($def_author, $u->ID); ?>>
-                  <?php echo esc_html($u->display_name . ' (' . implode(', ', $u->roles) . ')'); ?>
-                </option>
-              <?php endforeach; ?>
-            </select>
+      <section class="e8-row">
+        <div class="e8-n">04</div>
+        <h2>Activity</h2>
+        <p class="sub">The last things the platform did on this site.</p>
+        <div class="e8-body">
+          <div class="e8-log">
+            <?php if (empty($logs)): ?>
+              <div class="e8-empty">Nothing yet. The first line appears when the dashboard connects.</div>
+            <?php else: foreach (array_slice($logs, 0, 12) as $log): ?>
+              <div><time><?php echo esc_html($log['time']); ?></time><span><?php echo esc_html($log['message']); ?></span></div>
+            <?php endforeach; endif; ?>
           </div>
+        </div>
+      </section>
 
-          <div class="field-row">
-            <label for="eightai_default_category">Default Category</label>
-            <select id="eightai_default_category" name="eightai_default_category">
-              <?php foreach($categories as $cat): ?>
-                <option value="<?php echo esc_attr($cat->term_id); ?>" <?php selected($def_cat, $cat->term_id); ?>>
-                  <?php echo esc_html($cat->name); ?>
-                </option>
-              <?php endforeach; ?>
-            </select>
-          </div>
+      <section class="e8-row">
+        <div class="e8-n">05</div>
+        <h2><?php echo $connected ? 'Reconnecting later?' : 'Not connected yet?'; ?></h2>
+        <p class="sub">Three steps, about a minute.</p>
+        <div class="e8-body">
+          <ol class="e8-steps">
+            <li>Copy the key in section 01.</li>
+            <li>Open <a href="https://app.8ight.ai" target="_blank" rel="noopener">app.8ight.ai</a> and go to Settings, then WordPress.</li>
+            <li>Paste the key with your site address and press Connect. The pill at the top turns green.</li>
+          </ol>
+        </div>
+      </section>
 
-          <button type="submit" name="eightai_save" class="save-btn">Save Settings</button>
-        </form>
+      <div class="e8-foot">
+        <span>SEO Content Publisher for 8ight.ai</span>
+        <span><a href="https://8ight.ai" target="_blank" rel="noopener">8ight.ai</a> &middot; <a href="mailto:support@8ight.ai">support@8ight.ai</a></span>
       </div>
-
-      <!-- Recent Activity Log -->
-      <div class="eightai-card">
-        <h3>📋 Activity Log</h3>
-        <p>Last 20 events from 8ight.AI.</p>
-        <?php if(empty($logs)): ?>
-          <p style="color:#94a3b8;font-style:italic">No activity yet. Waiting for first connection from 8ight.AI.</p>
-        <?php else: ?>
-          <?php foreach(array_slice($logs, 0, 20) as $log): ?>
-            <div class="log-row">
-              <span class="log-time"><?php echo esc_html($log['time']); ?></span>
-              <span class="log-msg"><?php echo esc_html($log['message']); ?></span>
-            </div>
-          <?php endforeach; ?>
-        <?php endif; ?>
-      </div>
-
-      <!-- How it works -->
-      <div class="eightai-card">
-        <h3>🚀 How to connect</h3>
-        <ol style="padding-left:20px;font-size:13px;color:#475569;line-height:2">
-          <li>Copy your <strong>API Key</strong> above</li>
-          <li>Go to <a href="https://8ight-app.vercel.app" target="_blank" style="color:#1877F2">8ight.AI Dashboard</a></li>
-          <li>Navigate to <strong>Settings → Integrations → WordPress</strong></li>
-          <li>Paste your API key and your site URL</li>
-          <li>Click <strong>Connect</strong> — done! ✅</li>
-        </ol>
-      </div>
-
     </div>
     <?php
 }
@@ -972,7 +1060,7 @@ function eightai_admin_bar($wp_admin_bar) {
     if (!current_user_can('manage_options')) return;
 
     $connected = get_option('eightai_connected');
-    $logo_url = EIGHTAI_PLUGIN_URL . 'assets/favicon.jpg';
+    $logo_url = EIGHTAI_PLUGIN_URL . 'assets/mark.png';
     $status = $connected ? '<span style="color:#22c55e;font-size:11px;margin-left:4px;">●</span>' : '<span style="color:#f59e0b;font-size:11px;margin-left:4px;">●</span>';
     $wp_admin_bar->add_node([
         'id'    => 'eightai-status',
@@ -1364,7 +1452,7 @@ add_action('wp_head', 'eightai_add_favicon', 1);
 function eightai_add_favicon() {
     // Only add if no site icon is already set
     if (!has_site_icon()) {
-        $favicon_url = EIGHTAI_PLUGIN_URL . 'assets/favicon.jpg';
+        $favicon_url = EIGHTAI_PLUGIN_URL . 'assets/mark.png';
         echo '<link rel="icon" href="' . esc_url($favicon_url) . '" sizes="32x32" />' . "\n";
         echo '<link rel="apple-touch-icon" href="' . esc_url($favicon_url) . '" />' . "\n";
     }

@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,10 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+
+= 1.5.0 =
+* Redesigned the settings page: a clear strip of what the platform has done on your site (articles published, last article, last IndexNow push, auto publish), then numbered sections for the connection, publishing options, the business details the platform prints on your pages, recent activity and how to connect. Current 8ight.AI logo throughout; the old artwork is gone.
+* The dashboard at app.8ight.ai is an allowed origin for the REST API.
 
 = 1.4.0 =
 * Added: IndexNow. Every article or page that goes live or changes is announced to Bing, Yandex, Seznam and Naver the moment it publishes (and to the AI assistants that read Bing's index), instead of waiting for the next crawl. A small key file on your site proves ownership; nothing else changes. Google is not part of IndexNow and keeps finding pages through your sitemap.
