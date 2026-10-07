@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.5.0
+ * Version: 1.6.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.5.0');
+define('EIGHTAI_VERSION', '1.6.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -252,6 +252,12 @@ function eightai_publish_args() {
         'content_html'     => ['required' => false, 'type' => 'string'],
         'content_markdown' => ['required' => false, 'type' => 'string'],
         'meta_description' => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
+        // 1.6.0 (2026-10-06): the short title Google shows in results (the <title>
+        // tag), separate from the article's H1. Written to whichever SEO plugin the
+        // site runs; with none, the plugin prints it as the document title itself.
+        // Optional: an empty or missing value changes nothing, so older callers and
+        // older articles keep exactly the title they have.
+        'seo_title'        => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
         'focus_keyword'    => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
         'hero_image_url'   => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'esc_url_raw'],
         'hero_image_alt'   => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
@@ -526,6 +532,10 @@ function eightai_publish_post(WP_REST_Request $request) {
         update_post_meta($post_id, 'rank_math_focus_keyword', $params['focus_keyword'] ?? '');
     }
 
+    // SEO title (1.6.0). Only when the caller sends one: an empty value never
+    // clears a title the site owner wrote in their SEO plugin.
+    $seo_title_written = eightai_store_seo_title($post_id, $params['seo_title'] ?? '');
+
     // Flush the SEO plugin's sitemap cache so the new post appears immediately.
     // Fleet audit 2026-08-23: Rank Math's internal sitemap cache went stale on
     // multiple sites (57 published posts, 6 in the sitemap) because nothing
@@ -545,8 +555,47 @@ function eightai_publish_post(WP_REST_Request $request) {
         'url'        => get_permalink($post_id),
         'status'     => $status,
         'published_at' => current_time('mysql'),
+        // 1.6.0: what was stored as the SEO title (null when none was sent), so
+        // the platform can verify it landed instead of trusting a 200.
+        'seo_title'  => $seo_title_written,
     ]);
 }
+
+/* SEO TITLE (1.6.0, 2026-10-06). The engine writes a title for search results
+   (60 characters or fewer) that is shorter than the article's headline. Long
+   headlines were cut off by Google, and the crawler flagged "title too long" on
+   most published articles. Stored for Yoast, Rank Math and SEOPress (each reads
+   only its own key, the others are inert), and in our own key for the document
+   title filter below. Returns the stored value, or null when nothing was sent. */
+function eightai_store_seo_title($post_id, $raw) {
+    $t = trim(preg_replace('/\s+/', ' ', wp_strip_all_tags((string) $raw)));
+    if ($t === '') return null;
+    // A guard, not an editor: the engine already keeps it short.
+    if (function_exists('mb_substr')) $t = mb_substr($t, 0, 120); else $t = substr($t, 0, 120);
+    update_post_meta($post_id, '_8ight_seo_title', $t);
+    update_post_meta($post_id, '_yoast_wpseo_title', $t);
+    update_post_meta($post_id, 'rank_math_title', $t);
+    update_post_meta($post_id, '_seopress_titles_title', $t);
+    return $t;
+}
+
+// Is an SEO plugin in charge of the <title> tag? Then it reads its own key
+// (written above) and we stay out of its way.
+function eightai_seo_plugin_owns_title() {
+    if (defined('WPSEO_VERSION') || defined('RANK_MATH_VERSION') || defined('SEOPRESS_VERSION')) return true;
+    if (defined('AIOSEO_VERSION') || defined('THE_SEO_FRAMEWORK_VERSION')) return true;
+    return false;
+}
+
+// No SEO plugin: print our SEO title as the document title on that one post.
+// Late priority so a theme's own filter does not undo it.
+add_filter('pre_get_document_title', function ($title) {
+    if (is_admin() || !is_singular() || eightai_seo_plugin_owns_title()) return $title;
+    $id = get_queried_object_id();
+    if (!$id) return $title;
+    $seo = (string) get_post_meta($id, '_8ight_seo_title', true);
+    return $seo !== '' ? $seo : $title;
+}, 99);
 
 // ============================================================
 //  ENDPOINT: GET POST
@@ -1145,6 +1194,8 @@ function eightai_health() {
         'seo_plugin'     => $seo,
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
+        // 1.6.0: what this build accepts, so the platform need not parse versions.
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow'],
     ]);
 }
 
@@ -1526,7 +1577,9 @@ function eightai_inject_ai_bot_allows($output, $public) {
         'YouBot'              => 'You.com search',
         'Diffbot'             => 'Diffbot knowledge graph',
     ];
-    $extra  = "\n# ─── AI / LLM crawlers (managed by 8ight.ai) ───\n";
+    // 1.6.0 (2026-10-06): no product name in a public file. robots.txt is read by
+    // anyone, and on an agency's client site our name must never appear.
+    $extra  = "\n# ─── AI / LLM crawlers ───\n";
     foreach ($ai_bots as $bot => $purpose) {
         $extra .= "# $purpose\nUser-agent: $bot\nAllow: /\n\n";
     }
@@ -1596,7 +1649,9 @@ function eightai_emit_extra_schemas() {
         // Trust — content was already validated as parseable JSON at save
         // time. wp_kses is NOT applied to wp_head output, so <script> tags
         // survive intact.
-        echo "\n<script type=\"application/ld+json\">" . $json . "</script>";
+        // 1.6.0: data-origin="article" tells a site audit this block came with the
+        // article (it is fixed in future articles, never by editing this one).
+        echo "\n<script type=\"application/ld+json\" data-origin=\"article\">" . $json . "</script>";
     }
 }
 
@@ -1630,7 +1685,11 @@ function eightai_emit_schema_graph() {
     $phone   = trim((string) get_option('eightai_business_phone', ''));
     $address = trim((string) get_option('eightai_business_address', ''));
     $area    = trim((string) get_option('eightai_business_service_area', ''));
-    $is_local = $phone || $address || $area;
+    // 1.6.0 (2026-10-06): LocalBusiness only with a street address. Google lists
+    // address as REQUIRED for LocalBusiness, and our structured-data check found
+    // the node flagged on sites that had only a phone or a service area. Those
+    // stay an Organization, which carries telephone and areaServed just as well.
+    $is_local = $address !== '';
     $org_node = [
         '@type' => $is_local ? 'LocalBusiness' : 'Organization',
         '@id'   => $org_id,

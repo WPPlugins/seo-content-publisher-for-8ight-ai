@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,13 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+
+= 1.6.0 =
+* Added: an SEO title. Each article can carry a short title for search results (the page's <title>), separate from its headline. It is written for Yoast SEO, Rank Math and SEOPress, and on a site with no SEO plugin the plugin prints it as the page title itself. Articles without one keep the title they have, and nothing you wrote in your SEO plugin is cleared.
+* Changed: on sites without an SEO plugin, the business is described as a LocalBusiness in structured data only when a street address is set (Google requires one); otherwise it stays an Organization with its phone and service area.
+* The /health endpoint lists the features this version supports.
+* Per-article structured data blocks are marked data-origin="article", so a site audit can tell them from the theme's or SEO plugin's own.
+* The comment above the AI crawler lines in robots.txt no longer carries a product name.
 
 = 1.5.0 =
 * Redesigned the settings page: a clear strip of what the platform has done on your site (articles published, last article, last IndexNow push, auto publish), then numbered sections for the connection, publishing options, the business details the platform prints on your pages, recent activity and how to connect. Current 8ight.AI logo throughout; the old artwork is gone.
