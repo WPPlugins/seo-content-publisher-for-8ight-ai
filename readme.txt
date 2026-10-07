@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,9 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+
+= 1.7.1 =
+* Fixed: the "Listen to article" player stays in the article's reading column instead of stretching across the full page on some themes.
 
 = 1.7.0 =
 * Changed: the "Listen to article" player no longer shows a headphones emoji. Some themes drew it as a very large picture over the label. Where the site has an audio host picture set, the player shows that picture in the site's colours instead. Nothing stored in your posts is changed: the swap happens when the page is shown, and the audio itself is untouched.

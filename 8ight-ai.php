@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.7.0
+ * Version: 1.7.1
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.7.0');
+define('EIGHTAI_VERSION', '1.7.1');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -621,6 +621,9 @@ add_filter('pre_get_document_title', function ($title) {
 //  The stored <audio> tag is kept byte for byte, and the block keeps its own
 //  marker (data-8ight or, on agency sites, data-sb); nothing printed here names
 //  the platform, so white-label sites stay neutral.
+//  1.7.1: the block sits in the article's 728px reading column. Older articles put it
+//  after the column, where an inline max-width:100% let it run the full page width
+//  (1140px on Oakville and Etobicoke, 1440px on Door Repair GTA).
 // ============================================================
 
 /** The host this site renders, or null. Stored by /publish or /fix-settings. */
@@ -691,12 +694,12 @@ function eightai_audio_host_render($content) {
             $audio = $a[0];   // exactly as stored
             $attr  = 'data-' . $m[2] . '="audio"';
             if (!$host) {
-                return '<p ' . $attr . ' class="audio-host-block audio-host-plain" style="margin:28px 0;padding:10px 14px;border:1px solid #e5e7eb;background:#fafafa;border-radius:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;box-sizing:border-box;max-width:100%">'
+                return '<p ' . $attr . ' class="audio-host-block audio-host-plain" style="margin:28px auto;max-width:728px;padding:10px 14px;border:1px solid #e5e7eb;background:#fafafa;border-radius:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;box-sizing:border-box">'
                     . '<span style="font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:0.6px;white-space:nowrap">' . esc_html($label) . '</span>' . $audio . '</p>';
             }
             $box  = eightai_audio_mix($host['paper'], $host['accent'], 0.05);
             $line = eightai_audio_mix($host['paper'], $host['accent'], 0.22);
-            return '<p ' . $attr . ' class="audio-host-block" style="margin:28px 0;padding:12px 16px 12px 12px;border:1px solid ' . $line . ';background:' . $box . ';border-radius:' . $host['radius'] . ';display:flex;align-items:center;gap:14px;flex-wrap:wrap;box-sizing:border-box;max-width:100%">'
+            return '<p ' . $attr . ' class="audio-host-block" style="margin:28px auto;max-width:728px;padding:12px 16px 12px 12px;border:1px solid ' . $line . ';background:' . $box . ';border-radius:' . $host['radius'] . ';display:flex;align-items:center;gap:14px;flex-wrap:wrap;box-sizing:border-box">'
                 . '<img src="' . esc_url($host['url']) . '" alt="" width="56" height="56" loading="lazy" decoding="async" style="width:56px;height:56px;border-radius:50%;border:2px solid ' . $host['accent'] . ';flex:0 0 56px;margin:0;padding:0;object-fit:cover;display:block;max-width:none">'
                 . '<span style="color:' . $host['ink'] . ';font-size:14px;font-weight:700;line-height:1.2">' . esc_html($label) . '</span>'
                 . $audio . '</p>';
