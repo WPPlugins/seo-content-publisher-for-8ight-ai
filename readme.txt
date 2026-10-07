@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.7.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,14 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+
+= 1.7.0 =
+* Changed: the "Listen to article" player no longer shows a headphones emoji. Some themes drew it as a very large picture over the label. Where the site has an audio host picture set, the player shows that picture in the site's colours instead. Nothing stored in your posts is changed: the swap happens when the page is shown, and the audio itself is untouched.
+* Added: an optional audio host setting, sent with a publish or through the settings endpoint, and reported by /health.
+* Includes 1.6.1: robots.txt no longer lists /llms.txt as a "Sitemap:".
+
+= 1.6.1 =
+* Fixed: robots.txt no longer lists /llms.txt as a "Sitemap:" (it is not a sitemap, and search engines tried to read it as one). It is mentioned as a comment instead; /llms.txt itself is unchanged.
 
 = 1.6.0 =
 * Added: an SEO title. Each article can carry a short title for search results (the page's <title>), separate from its headline. It is written for Yoast SEO, Rank Math and SEOPress, and on a site with no SEO plugin the plugin prints it as the page title itself. Articles without one keep the title they have, and nothing you wrote in your SEO plugin is cleared.

@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.6.0
+ * Version: 1.7.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.6.0');
+define('EIGHTAI_VERSION', '1.7.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -258,6 +258,10 @@ function eightai_publish_args() {
         // Optional: an empty or missing value changes nothing, so older callers and
         // older articles keep exactly the title they have.
         'seo_title'        => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
+        // 1.7.0 (2026-10-07): the site's audio host, { url, ink, paper, accent, radius }.
+        // No 'type' on purpose: a caller that sends it in an unexpected shape must not
+        // turn a publish into a 400. eightai_audio_host_save() validates it instead.
+        'audio_host'       => ['required' => false],
         'focus_keyword'    => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
         'hero_image_url'   => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'esc_url_raw'],
         'hero_image_alt'   => ['required' => false, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
@@ -536,6 +540,13 @@ function eightai_publish_post(WP_REST_Request $request) {
     // clears a title the site owner wrote in their SEO plugin.
     $seo_title_written = eightai_store_seo_title($post_id, $params['seo_title'] ?? '');
 
+    // Audio host (1.7.0). Site-wide, not per post. Same idiom as the SEO title: a
+    // missing or empty value never clears a host already set.
+    $audio_host_saved = null;
+    if (!empty($params['audio_host'])) {
+        $audio_host_saved = eightai_audio_host_save($params['audio_host']);
+    }
+
     // Flush the SEO plugin's sitemap cache so the new post appears immediately.
     // Fleet audit 2026-08-23: Rank Math's internal sitemap cache went stale on
     // multiple sites (57 published posts, 6 in the sitemap) because nothing
@@ -558,6 +569,8 @@ function eightai_publish_post(WP_REST_Request $request) {
         // 1.6.0: what was stored as the SEO title (null when none was sent), so
         // the platform can verify it landed instead of trusting a 200.
         'seo_title'  => $seo_title_written,
+        // 1.7.0: the audio host now stored for the site (null when none was sent or it was invalid).
+        'audio_host' => $audio_host_saved,
     ]);
 }
 
@@ -595,6 +608,114 @@ add_filter('pre_get_document_title', function ($title) {
     if (!$id) return $title;
     $seo = (string) get_post_meta($id, '_8ight_seo_title', true);
     return $seo !== '' ? $seo : $title;
+}, 99);
+
+// ============================================================
+//  AUDIO HOST (1.7.0, 2026-10-07)
+//  The "Listen to article" block used to open with a headphones emoji. WordPress
+//  turns it into a Twemoji picture, and a theme without WP's emoji CSS paints it
+//  ~100px tall over the label (Still & Strong). The founder approved a per-client
+//  illustrated host instead. Published articles are never edited, so the swap
+//  happens while the page prints: post_content keeps the emoji, the reader sees
+//  the host. A site with no host set gets the same block without the emoji.
+//  The stored <audio> tag is kept byte for byte, and the block keeps its own
+//  marker (data-8ight or, on agency sites, data-sb); nothing printed here names
+//  the platform, so white-label sites stay neutral.
+// ============================================================
+
+/** The host this site renders, or null. Stored by /publish or /fix-settings. */
+function eightai_audio_host_option() {
+    $h = get_option('eightai_audio_host');
+    if (!is_array($h) || empty($h['url']) || !preg_match('~^https://~i', (string) $h['url'])) return null;
+    return eightai_audio_host_clean($h);
+}
+
+function eightai_audio_host_clean(array $h) {
+    $hex = function ($v, $d) { return preg_match('/^#[0-9a-f]{6}$/i', (string) $v) ? strtolower($v) : $d; };
+    return [
+        'url'    => esc_url_raw((string) $h['url'], ['https']),
+        'ink'    => $hex($h['ink'] ?? '', '#1f2937'),
+        'paper'  => $hex($h['paper'] ?? '', '#ffffff'),
+        'accent' => $hex($h['accent'] ?? '', '#374151'),
+        'radius' => preg_match('/^\d{1,2}px$/', (string) ($h['radius'] ?? '')) ? (string) $h['radius'] : '8px',
+    ];
+}
+
+/** Validate and store a host. Returns what was stored, or null when the input is unusable (nothing changes). */
+function eightai_audio_host_save($raw) {
+    if (is_string($raw)) { $d = json_decode($raw, true); $raw = is_array($d) ? $d : ['url' => $raw]; }
+    if (is_object($raw)) $raw = (array) $raw;
+    if (!is_array($raw) || empty($raw['url'])) return null;
+    $url = esc_url_raw(trim((string) $raw['url']), ['https']);
+    if ($url === '' || !preg_match('~^https://~i', $url)) return null;
+    $clean = eightai_audio_host_clean(array_merge($raw, ['url' => $url]));
+    update_option('eightai_audio_host', $clean, true);
+    return $clean;
+}
+
+// a toward b by t, both #rrggbb
+function eightai_audio_mix($a, $b, $t) {
+    $o = '#';
+    foreach ([1, 3, 5] as $i) {
+        $x = hexdec(substr($a, $i, 2)); $y = hexdec(substr($b, $i, 2));
+        $o .= str_pad(dechex((int) round($x + ($y - $x) * $t)), 2, '0', STR_PAD_LEFT);
+    }
+    return $o;
+}
+
+// The headphones emoji in any form a stored body or a cache can hold: the character
+// (with or without the emoji variation selector), its HTML entities, or a Twemoji <img>.
+if (!defined('EIGHTAI_AUDIO_EMOJI_RE')) define('EIGHTAI_AUDIO_EMOJI_RE', '~\x{1F3A7}\x{FE0F}?|&#x0*1f3a7;|&#0*127911;~iu');
+
+add_filter('the_content', 'eightai_audio_host_render', 20);   // after wpautop (10)
+function eightai_audio_host_render($content) {
+    if (!is_string($content) || strpos($content, '="audio"') === false) return $content;
+    $host = eightai_audio_host_option();
+    $out = preg_replace_callback(
+        '~<p\b([^>]*\bdata-(8ight|sb)=["\']audio["\'][^>]*)>(.*?)</p>~is',
+        function ($m) use ($host) {
+            $inner = $m[3];
+            $twemoji = '~<img\b[^>]*(?:class=["\'][^"\']*\bemoji\b|1f3a7\.(?:svg|png))[^>]*>~i';
+            // Only the old block carries the emoji. A block without it is already the new
+            // design (the engine writes the host itself from 2026-10-07): leave it as stored.
+            $has = preg_match(EIGHTAI_AUDIO_EMOJI_RE, $inner) || preg_match($twemoji, $inner);
+            if (!$has) return $m[0];
+            if (!preg_match('~<audio\b[^>]*>.*?</audio>~is', $inner, $a)) return $m[0];
+            $label = '';
+            if (preg_match('~<span\b[^>]*>(.*?)</span>~is', $inner, $s)) {
+                $label = preg_replace($twemoji, '', $s[1]);
+                $label = html_entity_decode(wp_strip_all_tags($label), ENT_QUOTES, 'UTF-8');
+                $label = trim((string) preg_replace(EIGHTAI_AUDIO_EMOJI_RE, '', $label));
+            }
+            if ($label === '') $label = 'Listen to article';
+            $audio = $a[0];   // exactly as stored
+            $attr  = 'data-' . $m[2] . '="audio"';
+            if (!$host) {
+                return '<p ' . $attr . ' class="audio-host-block audio-host-plain" style="margin:28px 0;padding:10px 14px;border:1px solid #e5e7eb;background:#fafafa;border-radius:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;box-sizing:border-box;max-width:100%">'
+                    . '<span style="font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:0.6px;white-space:nowrap">' . esc_html($label) . '</span>' . $audio . '</p>';
+            }
+            $box  = eightai_audio_mix($host['paper'], $host['accent'], 0.05);
+            $line = eightai_audio_mix($host['paper'], $host['accent'], 0.22);
+            return '<p ' . $attr . ' class="audio-host-block" style="margin:28px 0;padding:12px 16px 12px 12px;border:1px solid ' . $line . ';background:' . $box . ';border-radius:' . $host['radius'] . ';display:flex;align-items:center;gap:14px;flex-wrap:wrap;box-sizing:border-box;max-width:100%">'
+                . '<img src="' . esc_url($host['url']) . '" alt="" width="56" height="56" loading="lazy" decoding="async" style="width:56px;height:56px;border-radius:50%;border:2px solid ' . $host['accent'] . ';flex:0 0 56px;margin:0;padding:0;object-fit:cover;display:block;max-width:none">'
+                . '<span style="color:' . $host['ink'] . ';font-size:14px;font-weight:700;line-height:1.2">' . esc_html($label) . '</span>'
+                . $audio . '</p>';
+        },
+        $content
+    );
+    return is_string($out) ? $out : $content;   // a regex failure never blanks an article
+}
+
+// Lay the player out and tint the browser's own audio bar (Chrome, Edge, Safari).
+add_action('wp_head', function () {
+    if (!is_singular()) return;
+    $host = eightai_audio_host_option();
+    $panel = $host ? eightai_audio_mix($host['paper'], $host['accent'], 0.10) : '#f1f3f4';
+    echo "\n<style id=\"audio-host-css\">"
+        . ".audio-host-block audio{height:40px;flex:1 1 240px;min-width:0;max-width:100%;margin:0}"
+        . ".audio-host-block audio::-webkit-media-controls-panel{background-color:" . $panel . "}"
+        . ".audio-host-block>br{display:none}"
+        . "@media (max-width:520px){.audio-host-block audio{flex-basis:100%}}</style>\n";
 }, 99);
 
 // ============================================================
@@ -1195,7 +1316,9 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host'],
+        // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
+        'audio_host'     => eightai_audio_host_option(),
     ]);
 }
 
@@ -1240,6 +1363,23 @@ function eightai_fix_settings(WP_REST_Request $request) {
         update_option('blogdescription', sanitize_text_field((string) $params['blogdescription']));
         $applied['blogdescription'] = get_option('blogdescription');
     }
+    /* The audio host (1.7.0): set it on a site now instead of waiting for the next
+       publish. An object sets it, null / false / "" clears it. Purges the page
+       cache so every article shows the change at once. */
+    if (array_key_exists('audio_host', $params)) {
+        $want = $params['audio_host'];
+        if ($want === null || $want === false || $want === '' || $want === []) {
+            delete_option('eightai_audio_host');
+            $applied['audio_host'] = null;
+        } else {
+            $saved = eightai_audio_host_save($want);
+            if ($saved === null) {
+                return new WP_Error('bad_audio_host', 'audio_host needs an https url; ink, paper and accent are #rrggbb; radius is like 8px.', ['status' => 400]);
+            }
+            $applied['audio_host'] = $saved;
+        }
+        $applied['purged'] = eightai_purge_page_cache();
+    }
     if (!empty($params['flush_sitemap'])) {
         eightai_flush_sitemap_cache();
         $applied['flush_sitemap'] = true;
@@ -1254,6 +1394,7 @@ function eightai_fix_settings(WP_REST_Request $request) {
         'page_on_front'   => (int) get_option('page_on_front'),
         'show_on_front'   => get_option('show_on_front'),
         'blogdescription' => get_option('blogdescription'),
+        'audio_host'      => eightai_audio_host_option(),
     ];
     eightai_log('fix-settings applied: ' . wp_json_encode($applied));
     return rest_ensure_response(['success' => true, 'applied' => $applied]);
@@ -1583,7 +1724,10 @@ function eightai_inject_ai_bot_allows($output, $public) {
     foreach ($ai_bots as $bot => $purpose) {
         $extra .= "# $purpose\nUser-agent: $bot\nAllow: /\n\n";
     }
-    $extra .= "Sitemap: " . esc_url(home_url('/llms.txt')) . "\n";
+    // 1.6.1 (2026-10-06): llms.txt is not a sitemap, and a "Sitemap:" line naming it made
+    // Google try to read a Markdown file as one. A comment keeps it findable for anyone
+    // reading robots.txt; AI crawlers fetch /llms.txt by its own well-known path.
+    $extra .= "# LLM index: " . esc_url(home_url('/llms.txt')) . "\n";
     return $output . $extra;
 }
 
