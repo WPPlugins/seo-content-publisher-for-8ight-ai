@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.1
+Stable tag: 1.7.2
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,9 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+
+= 1.7.2 =
+* Fixed: on sites with a dark brand colour, the audio player's controls keep a light background so the play button stays visible.
 
 = 1.7.1 =
 * Fixed: the "Listen to article" player stays in the article's reading column instead of stretching across the full page on some themes.

@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.7.1
+ * Version: 1.7.2
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.7.1');
+define('EIGHTAI_VERSION', '1.7.2');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -713,7 +713,14 @@ function eightai_audio_host_render($content) {
 add_action('wp_head', function () {
     if (!is_singular()) return;
     $host = eightai_audio_host_option();
-    $panel = $host ? eightai_audio_mix($host['paper'], $host['accent'], 0.10) : '#f1f3f4';
+    $panel = '#f1f3f4';
+    // 1.7.2: tint only on a light box. The browser draws its play button and timeline in
+    // black, so on a dark brand (Easy Keys, Eastgate) a dark panel hid the controls.
+    if ($host) {
+        $p = $host['paper'];
+        $light = (0.299 * hexdec(substr($p, 1, 2)) + 0.587 * hexdec(substr($p, 3, 2)) + 0.114 * hexdec(substr($p, 5, 2))) > 150;
+        if ($light) $panel = eightai_audio_mix($host['paper'], $host['accent'], 0.10);
+    }
     echo "\n<style id=\"audio-host-css\">"
         . ".audio-host-block audio{height:40px;flex:1 1 240px;min-width:0;max-width:100%;margin:0}"
         . ".audio-host-block audio::-webkit-media-controls-panel{background-color:" . $panel . "}"
