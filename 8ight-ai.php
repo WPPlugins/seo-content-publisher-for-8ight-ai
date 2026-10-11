@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.7.2
+ * Version: 1.8.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,10 +12,15 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.7.2');
+define('EIGHTAI_VERSION', '1.8.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
+
+// 1.8.0 (2026-10-09): the article skin, off unless /fix-settings turns it on for a site.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/article-skin.php';
+require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/fl-beauty.php';
+require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/nh-editorial.php';
 
 // ============================================================
 //  ACTIVATION / DEACTIVATION
@@ -346,7 +351,13 @@ function eightai_publish_post(WP_REST_Request $request) {
             }
         }
     }
-    if (empty($cat_ids)) {
+    // 1.8.0 (2026-10-09): an UPDATE that names no categories keeps the ones the post has.
+    // It used to fall through to the default category, so every republish (audio, image,
+    // link refresh) reset a categorised post to "Uncategorized". New posts still get the default.
+    $keep_categories = empty($cat_ids) && !empty($slug)
+        && ($found = get_page_by_path($slug, OBJECT, (!empty($params['post_type']) && $params['post_type'] === 'page') ? 'page' : 'post'))
+        && $found->post_type === 'post';
+    if (empty($cat_ids) && !$keep_categories) {
         $cat_ids = [intval(get_option('eightai_default_category', 1))];
     }
 
@@ -379,8 +390,9 @@ function eightai_publish_post(WP_REST_Request $request) {
         'post_type'    => $post_type,
         'tags_input'   => $tag_names,
     ];
-    // Categories only apply to posts; pages don't take them.
-    if ($post_type === 'post') {
+    // Categories only apply to posts; pages don't take them. Left out of an update that
+    // named none, so wp_update_post leaves the post's categories as they are.
+    if ($post_type === 'post' && !empty($cat_ids)) {
         $post_data['post_category'] = $cat_ids;
     }
 
@@ -1326,9 +1338,12 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories'],
         // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
         'audio_host'     => eightai_audio_host_option(),
+        // 1.8.0: the article skin (mode, preset, approval), or null when it was never set.
+        'article_skin'   => eightai_skin_public_state(),
+        'skin_presets'   => array_keys(eightai_skin_presets()),
     ]);
 }
 
@@ -1390,6 +1405,15 @@ function eightai_fix_settings(WP_REST_Request $request) {
         }
         $applied['purged'] = eightai_purge_page_cache();
     }
+    /* The article skin (1.8.0): {mode: off|preview|on, preset, agency, approved_at, config}.
+       null or "off" turns it off. An agency client cannot go to "on" without approved_at.
+       Purges the page cache so the change shows on every article at once. */
+    if (array_key_exists('article_skin', $params)) {
+        $saved = eightai_skin_save($params['article_skin']);
+        if (is_wp_error($saved)) return $saved;
+        $applied['article_skin'] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
     if (!empty($params['flush_sitemap'])) {
         eightai_flush_sitemap_cache();
         $applied['flush_sitemap'] = true;
@@ -1405,6 +1429,7 @@ function eightai_fix_settings(WP_REST_Request $request) {
         'show_on_front'   => get_option('show_on_front'),
         'blogdescription' => get_option('blogdescription'),
         'audio_host'      => eightai_audio_host_option(),
+        'article_skin'    => eightai_skin_public_state(),
     ];
     eightai_log('fix-settings applied: ' . wp_json_encode($applied));
     return rest_ensure_response(['success' => true, 'applied' => $applied]);
@@ -1996,7 +2021,9 @@ function eightai_build_llms_txt() {
     $lines[] = "## About";
     $lines[] = "";
     $lines[] = "Last updated: " . date('Y-m-d') . ". " . count($posts) . " articles indexed.";
-    $lines[] = "Content authored by {$site_name}. Drafted with AI assistance; reviewed by domain experts.";
+    // 1.7.3 (2026-10-08, Nadav, from the 8ight.ai truth review): this line used to claim every
+    // article was "reviewed by domain experts", which is not true on every site. Say only what is.
+    $lines[] = "Content published by {$site_name}. Articles are written with AI assistance.";
     return implode("\n", $lines) . "\n";
 }
 

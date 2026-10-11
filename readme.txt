@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.7.2
+Stable tag: 1.8.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -19,6 +19,11 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
 == Changelog ==
+
+= 1.8.0 =
+* New: an optional article layout ("article skin"), off by default and switched on per site from the platform. It changes only how an article is shown; the stored post is never edited, and every word of it stays on the page. Two layouts ship: fl-beauty and nh-editorial. A preview mode shows the layout only to signed-in editors, and a site run for an agency client cannot be switched on without the client's approval date.
+* Fixed: republishing an article without categories no longer resets its categories to the default.
+* Fixed: llms.txt no longer says articles are "reviewed by domain experts"; it says they are written with AI assistance.
 
 = 1.7.2 =
 * Fixed: on sites with a dark brand colour, the audio player's controls keep a light background so the play button stays visible.
@@ -112,3 +117,8 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 
 = 1.0.0 =
 * Initial release
+
+== Upgrade Notice ==
+
+= 1.8.0 =
+Republishing an article without categories now keeps its categories, and llms.txt describes how articles are written accurately. Adds an optional article layout that stays off unless the platform turns it on for your site.
