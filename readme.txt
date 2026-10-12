@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.9.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -18,7 +18,14 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 3. Go to Settings → 8ight.ai
 4. Copy your API key and paste it in your 8ight.ai dashboard
 
+== External services ==
+
+Google preferred sources button (off by default). When the platform turns it on for a site that Google lists in its source preferences tool, single posts load Google's script https://news.google.com/swg/js/v1/publisher.js, which draws Google's "Add to preferred sources" button. A reader who clicks it goes to Google to add the site as a preferred source in Google Search. The script is loaded from Google and is subject to Google's Terms of Service (https://policies.google.com/terms) and Privacy Policy (https://policies.google.com/privacy). Nothing about the site's visitors is sent by this plugin. While the setting is off (the default), the script is not loaded.
+
 == Changelog ==
+
+= 1.9.0 =
+* New: an optional Google "Add to preferred sources" button after each post (or in the footer), off by default and switched on per site from the platform once the site is confirmed in Google's source preferences tool. It is added when the page is shown; the stored posts are never edited. The button follows the site's language and a light or dark theme. A preview mode shows it only to signed-in editors.
 
 = 1.8.0 =
 * New: an optional article layout ("article skin"), off by default and switched on per site from the platform. It changes only how an article is shown; the stored post is never edited, and every word of it stays on the page. Two layouts ship: fl-beauty and nh-editorial. A preview mode shows the layout only to signed-in editors, and a site run for an agency client cannot be switched on without the client's approval date.
@@ -119,6 +126,9 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 * Initial release
 
 == Upgrade Notice ==
+
+= 1.9.0 =
+Adds an optional Google preferred-sources button that stays off unless the platform turns it on for your site.
 
 = 1.8.0 =
 Republishing an article without categories now keeps its categories, and llms.txt describes how articles are written accurately. Adds an optional article layout that stays off unless the platform turns it on for your site.

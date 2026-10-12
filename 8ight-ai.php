@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.8.0
+ * Version: 1.9.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.8.0');
+define('EIGHTAI_VERSION', '1.9.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -21,6 +21,8 @@ define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
 require_once EIGHTAI_PLUGIN_DIR . 'includes/article-skin.php';
 require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/fl-beauty.php';
 require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/nh-editorial.php';
+// 1.9.0 (2026-10-11): Google's preferred-source button, off unless /fix-settings turns it on.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/preferred-source.php';
 
 // ============================================================
 //  ACTIVATION / DEACTIVATION
@@ -1338,12 +1340,14 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source'],
         // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
         'audio_host'     => eightai_audio_host_option(),
         // 1.8.0: the article skin (mode, preset, approval), or null when it was never set.
         'article_skin'   => eightai_skin_public_state(),
         'skin_presets'   => array_keys(eightai_skin_presets()),
+        // 1.9.0: Google's preferred-source button (mode, theme, lang, placement), or null.
+        'preferred_source' => eightai_ps_public_state(),
     ]);
 }
 
@@ -1414,6 +1418,16 @@ function eightai_fix_settings(WP_REST_Request $request) {
         $applied['article_skin'] = $saved;
         $applied['purged'] = eightai_purge_page_cache();
     }
+    /* Google's preferred-source button (1.9.0): {mode: off|preview|on, theme: light|dark,
+       lang, placement: post|footer|both, eligible_checked_at, agency, approved_at}.
+       null or "off" turns it off. "on" needs eligible_checked_at (and approved_at for an
+       agency client). Purges the page cache so every article shows the change at once. */
+    if (array_key_exists('preferred_source', $params)) {
+        $saved = eightai_ps_save($params['preferred_source']);
+        if (is_wp_error($saved)) return $saved;
+        $applied['preferred_source'] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
     if (!empty($params['flush_sitemap'])) {
         eightai_flush_sitemap_cache();
         $applied['flush_sitemap'] = true;
@@ -1430,6 +1444,7 @@ function eightai_fix_settings(WP_REST_Request $request) {
         'blogdescription' => get_option('blogdescription'),
         'audio_host'      => eightai_audio_host_option(),
         'article_skin'    => eightai_skin_public_state(),
+        'preferred_source'=> eightai_ps_public_state(),
     ];
     eightai_log('fix-settings applied: ' . wp_json_encode($applied));
     return rest_ensure_response(['success' => true, 'applied' => $applied]);
