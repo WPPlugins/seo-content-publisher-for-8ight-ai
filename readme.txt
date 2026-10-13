@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.1
+Stable tag: 1.9.2
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -23,6 +23,11 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 Google preferred sources button (off by default). When the platform turns it on for a site that Google lists in its source preferences tool, single posts load Google's script https://news.google.com/swg/js/v1/publisher.js, which draws Google's "Add to preferred sources" button. A reader who clicks it goes to Google to add the site as a preferred source in Google Search. The script is loaded from Google and is subject to Google's Terms of Service (https://policies.google.com/terms) and Privacy Policy (https://policies.google.com/privacy). Nothing about the site's visitors is sent by this plugin. While the setting is off (the default), the script is not loaded.
 
 == Changelog ==
+
+= 1.9.2 =
+* New: an optional style for the "Related reading" box at the end of each article, in the site's own colours and heading font, off by default and switched on per site from the platform. It is applied when the page is shown; the stored posts are never edited and every word and link stays as it was. Text colours are kept readable (WCAG AA) on the site's background, links show a visible keyboard focus, and themes that print the post body without running the_content are covered too. Nothing changes on sites where it is off.
+* Fix: related reading links whose title was cut short when the article was written now show the linked post's full title. Only links to a post on the same site whose title starts with the stored text are changed; nothing stored is edited.
+* New: an optional small site-wide stylesheet set from the platform (for example to hide a broken third-party widget on every page). Empty by default; nothing is printed then.
 
 = 1.9.1 =
 * Fix: the optional article skin now also applies on themes that print the post body without running the_content. Nothing changes on sites where the skin is off.
@@ -129,6 +134,9 @@ Google preferred sources button (off by default). When the platform turns it on 
 * Initial release
 
 == Upgrade Notice ==
+
+= 1.9.2 =
+Adds an optional site-coloured "Related reading" box that stays off unless the platform turns it on for your site.
 
 = 1.9.1 =
 Article skin fix for themes that bypass the_content. No change when the skin is off.

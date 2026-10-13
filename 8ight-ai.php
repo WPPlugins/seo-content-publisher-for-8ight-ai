@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.9.1
+ * Version: 1.9.2
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.9.1');
+define('EIGHTAI_VERSION', '1.9.2');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -23,6 +23,10 @@ require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/fl-beauty.php';
 require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/nh-editorial.php';
 // 1.9.0 (2026-10-11): Google's preferred-source button, off unless /fix-settings turns it on.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/preferred-source.php';
+// 1.9.2 (2026-10-13): the related reading box in the site's own colours, off unless /fix-settings sets it.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/related-style.php';
+// 1.9.2 (2026-10-13): one small site-wide stylesheet, empty unless /fix-settings sets it.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/site-css.php';
 
 // ============================================================
 //  ACTIVATION / DEACTIVATION
@@ -1340,7 +1344,7 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global'],
         // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
         'audio_host'     => eightai_audio_host_option(),
         // 1.8.0: the article skin (mode, preset, approval), or null when it was never set.
@@ -1348,6 +1352,12 @@ function eightai_health() {
         'skin_presets'   => array_keys(eightai_skin_presets()),
         // 1.9.0: Google's preferred-source button (mode, theme, lang, placement), or null.
         'preferred_source' => eightai_ps_public_state(),
+        // 1.9.2: the related reading box colours (with what is actually printed), or null.
+        'related_style'  => eightai_rel_public_state(),
+        // 1.9.2: the site-wide stylesheet (size and fingerprint), or null.
+        'site_css_global' => eightai_site_css_public_state(),
+        // 1.9.2: whether related titles cut at 110 characters are printed whole (default true).
+        'related_titles' => get_option('eightai_related_titles') !== 'off',
     ]);
 }
 
@@ -1428,6 +1438,30 @@ function eightai_fix_settings(WP_REST_Request $request) {
         $applied['preferred_source'] = $saved;
         $applied['purged'] = eightai_purge_page_cache();
     }
+    /* The related reading box (1.9.2): {ink, accent, paper, rule?, font_heading?, heading_weight?,
+       radius?, agency?, approved_at?}. null or "off" clears it (the box shows as stored).
+       Purges the page cache so every article shows the change at once. */
+    if (array_key_exists('related_style', $params)) {
+        $saved = eightai_rel_save($params['related_style']);
+        if (is_wp_error($saved)) return $saved;
+        $applied['related_style'] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
+    /* Cut related titles (1.9.2): printed whole by default; false turns the repair off, true back on. */
+    if (array_key_exists('related_titles', $params)) {
+        if ($params['related_titles'] === false || $params['related_titles'] === 'off' || $params['related_titles'] === 0) update_option('eightai_related_titles', 'off', true);
+        else delete_option('eightai_related_titles');
+        $applied['related_titles'] = get_option('eightai_related_titles') !== 'off';
+        $applied['purged'] = eightai_purge_page_cache();
+    }
+    /* Site-wide CSS (1.9.2): a string printed on every front-end page; "" or null clears it.
+       Over 4,000 characters after cleaning is refused. */
+    if (array_key_exists('site_css_global', $params)) {
+        $saved = eightai_site_css_save($params['site_css_global']);
+        if (is_wp_error($saved)) return $saved;
+        $applied['site_css_global'] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
     if (!empty($params['flush_sitemap'])) {
         eightai_flush_sitemap_cache();
         $applied['flush_sitemap'] = true;
@@ -1445,6 +1479,9 @@ function eightai_fix_settings(WP_REST_Request $request) {
         'audio_host'      => eightai_audio_host_option(),
         'article_skin'    => eightai_skin_public_state(),
         'preferred_source'=> eightai_ps_public_state(),
+        'related_style'   => eightai_rel_public_state(),
+        'site_css_global' => eightai_site_css_public_state(),
+        'related_titles'  => get_option('eightai_related_titles') !== 'off',
     ];
     eightai_log('fix-settings applied: ' . wp_json_encode($applied));
     return rest_ensure_response(['success' => true, 'applied' => $applied]);
