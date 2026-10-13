@@ -196,6 +196,44 @@ add_action('template_redirect', function () {
     });
 }, 1);
 
+// Some themes print the stored body raw and never run the_content (nationalhomes.com,
+// 2026-10-12: the body class and stylesheet arrived, the builder never ran). When the page
+// is finished and carries no skinned article, the same builder runs on the article wrap
+// in the final HTML. Nothing else on the page is touched. The test is the printed page,
+// not whether the_content ran: an SEO plugin may run it in <head> for a description and
+// print nothing of it. 1.9.1, Nadav.
+/** [start, end) of the element that opens at $at, by counting its own tag name; null if unbalanced. */
+function eightai_skin_element_span($html, $at) {
+    if (!preg_match('~^<([a-z][a-z0-9]*)\b~i', substr($html, $at, 20), $t)) return null;
+    $re = '~<(/?)' . preg_quote(strtolower($t[1]), '~') . '\b[^>]*>~i';
+    $depth = 0; $pos = $at;
+    while (preg_match($re, $html, $m, PREG_OFFSET_CAPTURE, $pos)) {
+        $depth += $m[1][0] === '/' ? -1 : 1;
+        $pos = $m[0][1] + strlen($m[0][0]);
+        if ($depth === 0) return [$at, $pos];
+    }
+    return null;
+}
+
+add_action('template_redirect', function () {
+    if (!eightai_skin_for_request()) return;
+    ob_start(function ($html) {
+        if (!is_string($html) || $html === '' || strpos($html, 'class="ed-skin ') !== false) return $html;
+        $s = eightai_skin_for_request();
+        $post = get_post(get_queried_object_id());
+        if (!$s || !$post) return $html;
+        if (!preg_match('~<(div|section|article)\b[^>]*\bdata-(?:8ight|sb)=["\']article-wrap["\'][^>]*>~i', $html, $m, PREG_OFFSET_CAPTURE)) return $html;
+        $span = eightai_skin_element_span($html, $m[0][1]);
+        if (!$span) return $html;
+        $body = substr($html, $span[0], $span[1] - $span[0]);
+        $p = eightai_skin_presets()[$s['preset']] ?? [];
+        $build = (isset($p['build']) && is_callable($p['build'])) ? $p['build'] : 'eightai_skin_build';
+        $out = call_user_func($build, $body, $post, $s);
+        if (!is_string($out) || $out === '' || $out === $body) return $html;   // any failure serves the page as it was
+        return substr($html, 0, $span[0]) . $out . substr($html, $span[1]);
+    });
+}, 2);
+
 add_filter('the_content', 'eightai_skin_content', 30);   // after wpautop (10) and the audio host (20)
 function eightai_skin_content($content) {
     if (!is_string($content) || strpos($content, 'article-wrap') === false) return $content;
