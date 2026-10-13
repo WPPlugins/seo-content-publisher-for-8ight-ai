@@ -14,13 +14,17 @@
  *   agency      true for a white-label agency client: mode "on" then needs approved_at
  *   approved_at when the client signed off the design (Y-m-d or ISO time)
  *   config      brand, title (h1|none), since (Y-m-d), strip (tag.class list),
- *               site_css (theme rules for this site), faq_kicker, read_label
+ *               site_css (theme rules for this site), faq_kicker, read_label,
+ *               native (true: also dress the site's own posts, when the preset can; 1.9.3)
  *
  * Presets plug in through the filter eightai_article_skin_presets:
  *   'key' => ['css' => callable returning the preset's CSS, 'defaults' => [config]]
  * The shared builder gives every preset the same classes (ed-*), so a preset is CSS.
  * A preset whose bodies do not fit it may add 'build' => callable($content, $post, $state),
  * and keep config keys of its own through the filter eightai_article_skin_clean_config.
+ * A preset that can dress the site's OWN posts (bodies without the article wrap) adds
+ * 'native' => callable($body, $post, $state) for the body, 'native_head' => callable($h1, $post,
+ * $state) for the title block and 'native_css' => callable. Off unless config.native is true.
  *
  * Output carries no vendor name: classes are ed-*, ids ed-skin-*.
  */
@@ -48,6 +52,7 @@ function eightai_skin_clean_config($raw) {
     if (isset($raw['brand']) && is_string($raw['brand'])) $c['brand'] = sanitize_text_field($raw['brand']);
     if (isset($raw['title']) && in_array($raw['title'], ['h1', 'none'], true)) $c['title'] = $raw['title'];
     if (!empty($raw['since']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $raw['since'])) $c['since'] = (string) $raw['since'];
+    if (!empty($raw['native'])) $c['native'] = true;
     if (isset($raw['faq_kicker']) && is_string($raw['faq_kicker'])) $c['faq_kicker'] = sanitize_text_field($raw['faq_kicker']);
     if (isset($raw['read_label']) && is_string($raw['read_label'])) $c['read_label'] = sanitize_text_field($raw['read_label']);
     if (!empty($raw['strip']) && is_array($raw['strip'])) {
@@ -90,6 +95,7 @@ function eightai_skin_public_state() {
         'approved_at' => $o['approved_at'] ?? null,
         'active'      => eightai_skin_state() !== null,
         'since'       => $o['config']['since'] ?? null,
+        'native'      => !empty($o['config']['native']),
         'strip'       => $o['config']['strip'] ?? [],
         'site_css_bytes' => isset($o['config']['site_css']) ? strlen($o['config']['site_css']) : 0,
         'updated_at'  => $o['updated_at'] ?? null,
@@ -152,8 +158,14 @@ function eightai_skin_for_post($post) {
     if ($s && $s['mode'] === 'preview' && !current_user_can('edit_posts')) $s = null;
     if ($s && !empty($s['config']['since']) && get_post_time('Y-m-d', true, $post) < $s['config']['since']) $s = null;
     // Only bodies this plugin published (they carry the article wrap). A post the owner
-    // wrote by hand keeps the theme's own look.
-    if ($s && !preg_match('~\bdata-(?:8ight|sb)=["\']article-wrap["\']~', $post->post_content)) $s = null;
+    // wrote by hand keeps the theme's own look, unless the site asked for its own posts too
+    // (config.native) and the preset can dress them (1.9.3, 2026-10-13, Nadav).
+    if ($s && !preg_match('~\bdata-(?:8ight|sb)=["\']article-wrap["\']~', $post->post_content)) {
+        $p = eightai_skin_presets()[$s['preset']] ?? [];
+        $ok = !empty($s['config']['native']) && trim((string) $post->post_content) !== ''
+            && is_callable($p['native'] ?? null) && is_callable($p['native_head'] ?? null);
+        if ($ok) $s['native'] = true; else $s = null;
+    }
     return $memo[$post->ID] = $s;
 }
 
@@ -164,7 +176,9 @@ function eightai_skin_for_request() {
 }
 
 add_filter('body_class', function ($classes) {
-    if (eightai_skin_for_request()) $classes[] = 'ed-skinned';
+    $s = eightai_skin_for_request();
+    if ($s) $classes[] = 'ed-skinned';
+    if ($s && !empty($s['native'])) $classes[] = 'ed-native';   // the site's own post (1.9.3)
     return $classes;
 });
 
@@ -173,6 +187,7 @@ add_action('wp_head', function () {
     if (!$s) return;
     $p = eightai_skin_presets()[$s['preset']];
     $css = is_callable($p['css'] ?? null) ? (string) call_user_func($p['css']) : '';
+    if (!empty($s['native']) && is_callable($p['native_css'] ?? null)) $css .= (string) call_user_func($p['native_css']);
     $site = (string) ($s['config']['site_css'] ?? '');
     echo "\n<style id=\"ed-skin-css\">" . str_replace('<', '', $css . $site) . "</style>\n";
 }, 100);
@@ -216,7 +231,8 @@ function eightai_skin_element_span($html, $at) {
 }
 
 add_action('template_redirect', function () {
-    if (!eightai_skin_for_request()) return;
+    $s0 = eightai_skin_for_request();
+    if (!$s0 || !empty($s0['native'])) return;   // the site's own posts have their own pass below (1.9.3)
     ob_start(function ($html) {
         if (!is_string($html) || $html === '' || strpos($html, 'class="ed-skin ') !== false) return $html;
         $s = eightai_skin_for_request();
@@ -236,7 +252,8 @@ add_action('template_redirect', function () {
 
 add_filter('the_content', 'eightai_skin_content', 30);   // after wpautop (10) and the audio host (20)
 function eightai_skin_content($content) {
-    if (!is_string($content) || strpos($content, 'article-wrap') === false) return $content;
+    if (!is_string($content)) return $content;
+    if (strpos($content, 'article-wrap') === false) return eightai_skin_native_content($content);
     $s = eightai_skin_for_request();
     if (!$s || (int) get_the_ID() !== (int) get_queried_object_id()) return $content;
     // A preset whose bodies do not fit the shared builder brings its own (nh-editorial, 2026-10-11).
@@ -253,6 +270,70 @@ function eightai_skin_content($content) {
     $out = eightai_skin_build($content, get_post(), $s);
     return is_string($out) && $out !== '' ? $out : $content;   // any failure serves the article as stored
 }
+
+// ---------------------------------------------------------------------------
+//  The site's own posts (1.9.3, 2026-10-13, Nadav)
+// ---------------------------------------------------------------------------
+// National Homes asked that its own older posts wear the same layout as ours. Those bodies
+// have no article wrap and carry no title, so the preset dresses them in two parts: the body
+// (classes and one wrapper, no words added) and the title block (the theme's own H1, given a
+// masthead above and a byline below). Nothing is stored; the H1 count never changes. No body
+// found: the page is served as the theme printed it. No single H1 matching the title: the
+// body keeps its dress and the title block is left to the theme.
+
+/** the_content for a native post: the body only. The title block is added on the final page. */
+function eightai_skin_native_content($content) {
+    if (strpos($content, 'ed-native-body') !== false) return $content;   // a theme running the_content twice
+    $s = eightai_skin_for_request();
+    if (!$s || empty($s['native']) || (int) get_the_ID() !== (int) get_queried_object_id()) return $content;
+    $p = eightai_skin_presets()[$s['preset']] ?? [];
+    $out = is_callable($p['native'] ?? null) ? call_user_func($p['native'], $content, get_post(), $s) : '';
+    return is_string($out) && $out !== '' ? $out : $content;
+}
+
+/** Text of a fragment for comparing titles: no tags, entities decoded, quotes and dashes plain. */
+function eightai_skin_plain_title($html) {
+    $t = html_entity_decode(wp_strip_all_tags((string) $html), ENT_QUOTES, 'UTF-8');
+    $t = str_replace(["\u{2018}", "\u{2019}", "\u{201C}", "\u{201D}", "\u{2013}", "\u{2014}", "\u{00A0}"], ["'", "'", '"', '"', '-', '-', ' '], $t);
+    return strtolower(trim(preg_replace('/\s+/u', ' ', $t)));
+}
+
+add_action('template_redirect', function () {
+    $s0 = eightai_skin_for_request();
+    if (!$s0 || empty($s0['native'])) return;
+    ob_start(function ($html) {
+        // the element, not the word: the stylesheet in <head> names .ed-native-head too
+        if (!is_string($html) || $html === '' || strpos($html, ' ed-native-head">') !== false) return $html;
+        $s = eightai_skin_for_request();
+        $post = get_post(get_queried_object_id());
+        $p = $s ? (eightai_skin_presets()[$s['preset']] ?? []) : [];
+        if (!$s || !$post || !is_callable($p['native'] ?? null) || !is_callable($p['native_head'] ?? null)) return $html;
+
+        // 1. the body: dressed already by the_content, or printed raw by the theme (nationalhomes.com)
+        $at = strpos($html, 'class="ed-skin ed-preset-' . $s['preset'] . ' ed-native-body"');
+        if ($at !== false) {
+            $at = strrpos(substr($html, 0, $at), '<div');
+        } else {
+            $raw = trim((string) $post->post_content);
+            if ($raw === '' || substr_count($html, $raw) !== 1) return $html;
+            $at  = strpos($html, $raw);
+            $out = call_user_func($p['native'], $raw, $post, $s);
+            if (!is_string($out) || $out === '' || $out === $raw) return $html;
+            $html = substr($html, 0, $at) . $out . substr($html, $at + strlen($raw));
+        }
+        if ($at === false) return $html;
+
+        // 2. the title block: the one H1 before the body that reads as this post's title
+        $want = array_unique([eightai_skin_plain_title(get_the_title($post)), eightai_skin_plain_title($post->post_title)]);
+        preg_match_all('~<h1\b[^>]*>.*?</h1\s*>~is', substr($html, 0, $at), $hs, PREG_OFFSET_CAPTURE);
+        $hit = [];
+        foreach ($hs[0] as $h) if (in_array(eightai_skin_plain_title($h[0]), $want, true)) $hit[] = $h;
+        if (count($hit) !== 1) return $html;   // no title block without a sure match; the body keeps its dress
+        $head = call_user_func($p['native_head'], $hit[0][0], $post, $s);
+        if (!is_string($head) || $head === '') return $html;
+        return substr($html, 0, $hit[0][1]) . $head . substr($html, $hit[0][1] + strlen($hit[0][0]));
+    });
+}, 3);
 
 // ---------------------------------------------------------------------------
 //  The builder (shared by every preset)
