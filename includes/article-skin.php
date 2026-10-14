@@ -250,10 +250,37 @@ add_action('template_redirect', function () {
     });
 }, 2);
 
+// Which the_content call is the post's own body (1.9.4, 2026-10-14, Nadav). The post-ID test
+// alone was not enough: nationalhomes.com prints the body raw, and the first the_content call
+// on its pages is the footer (an inserted page, filtered while the global post is still the
+// article). The footer got the body's wrapper, drop cap and echo hider; the article got
+// nothing. So, before any other filter runs, each call is compared with the post's own body
+// (get_the_content() is exactly what the_content() passes in), and the answer waits on a stack
+// until eightai_skin_content() takes it at priority 30. A nested call (a shortcode filtering an
+// inserted page) pushes and pops its own entry inside the outer one. Only native posts pay
+// for the comparison; on every other page the answer is false and nothing else changes.
+$GLOBALS['eightai_skin_native_calls'] = [];
+add_filter('the_content', 'eightai_skin_native_mark', -100000);
+function eightai_skin_native_mark($content) {
+    $main = false;
+    if (is_string($content) && trim($content) !== '' && is_singular('post') && is_main_query()
+        && (int) get_the_ID() === (int) get_queried_object_id()) {
+        $s = eightai_skin_for_request();
+        if ($s && !empty($s['native']) && !post_password_required()) {
+            $main = trim($content) === trim((string) get_the_content());
+        }
+    }
+    if (!isset($GLOBALS['eightai_skin_native_calls']) || !is_array($GLOBALS['eightai_skin_native_calls'])) $GLOBALS['eightai_skin_native_calls'] = [];
+    $GLOBALS['eightai_skin_native_calls'][] = $main;
+    return $content;
+}
+
 add_filter('the_content', 'eightai_skin_content', 30);   // after wpautop (10) and the audio host (20)
 function eightai_skin_content($content) {
+    $own_body = !empty($GLOBALS['eightai_skin_native_calls']) && is_array($GLOBALS['eightai_skin_native_calls'])
+        && array_pop($GLOBALS['eightai_skin_native_calls']) === true;   // this call's entry (1.9.4)
     if (!is_string($content)) return $content;
-    if (strpos($content, 'article-wrap') === false) return eightai_skin_native_content($content);
+    if (strpos($content, 'article-wrap') === false) return $own_body ? eightai_skin_native_content($content) : $content;
     $s = eightai_skin_for_request();
     if (!$s || (int) get_the_ID() !== (int) get_queried_object_id()) return $content;
     // A preset whose bodies do not fit the shared builder brings its own (nh-editorial, 2026-10-11).
@@ -281,7 +308,10 @@ function eightai_skin_content($content) {
 // found: the page is served as the theme printed it. No single H1 matching the title: the
 // body keeps its dress and the title block is left to the theme.
 
-/** the_content for a native post: the body only. The title block is added on the final page. */
+/**
+ * the_content for a native post: the body only. The title block is added on the final page.
+ * Called only for the call eightai_skin_native_mark() found to be the post's own body (1.9.4).
+ */
 function eightai_skin_native_content($content) {
     if (strpos($content, 'ed-native-body') !== false) return $content;   // a theme running the_content twice
     $s = eightai_skin_for_request();

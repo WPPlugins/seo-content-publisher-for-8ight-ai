@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.3
+Stable tag: 1.9.4
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -23,6 +23,10 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 Google preferred sources button (off by default). When the platform turns it on for a site that Google lists in its source preferences tool, single posts load Google's script https://news.google.com/swg/js/v1/publisher.js, which draws Google's "Add to preferred sources" button. A reader who clicks it goes to Google to add the site as a preferred source in Google Search. The script is loaded from Google and is subject to Google's Terms of Service (https://policies.google.com/terms) and Privacy Policy (https://policies.google.com/privacy). Nothing about the site's visitors is sent by this plugin. While the setting is off (the default), the script is not loaded.
 
 == Changelog ==
+
+= 1.9.4 =
+* Fix: when the optional layout dresses the site's own posts, it now dresses only the post itself. On themes that print the post body directly and run other content (for example an inserted footer page) through the content filter, that other content could take the post's styling. Nothing changes on sites where the option is off.
+* New: the platform can set a published article's categories without republishing it. Only the categories change; the title, text and dates stay exactly as they are. Posts the site owner wrote are never touched.
 
 = 1.9.3 =
 * New: the optional article layout can also dress the site's own posts (ones not published through this plugin), when the platform turns that on for the site. The theme's own title stays the page heading, the stored posts are never edited, and every word stays on the page in the same order. Nothing changes on sites where it is off.
@@ -137,6 +141,9 @@ Google preferred sources button (off by default). When the platform turns it on 
 * Initial release
 
 == Upgrade Notice ==
+
+= 1.9.4 =
+The optional layout for the site's own posts now dresses only the post body, never other content on the page. Adds a categories-only update for published articles.
 
 = 1.9.3 =
 The optional article layout can now include the site's own posts. No change unless the platform turns it on for your site.

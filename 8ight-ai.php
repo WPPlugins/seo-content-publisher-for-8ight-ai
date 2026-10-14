@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.9.3
+ * Version: 1.9.4
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.9.3');
+define('EIGHTAI_VERSION', '1.9.4');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -167,6 +167,127 @@ function eightai_register_routes() {
             'slug'        => ['required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_title'],
             'modified_at' => ['required' => true, 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
         ],
+    ]);
+
+    // 1.9.4 (2026-10-14): set a published article's categories and nothing else.
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/set-categories', [
+        'methods'             => 'POST',
+        'callback'            => 'eightai_set_categories',
+        'permission_callback' => 'eightai_auth',
+        'args' => [
+            'post_id'        => ['required' => true,  'type' => 'integer'],
+            'categories'     => ['required' => true,  'type' => 'array'],
+            'create_missing' => ['required' => false, 'type' => 'boolean', 'default' => false],
+            'dry_run'        => ['required' => false, 'type' => 'boolean', 'default' => false],
+        ],
+    ]);
+}
+
+// ============================================================
+//  ENDPOINT: SET CATEGORIES (1.9.4, 2026-10-14, Nadav)
+// ============================================================
+// Published articles are never edited, but four National Homes articles had been left in
+// "Uncategorized" and the client asked for their categories back. /publish cannot do that
+// without sending the whole body again, so this route touches the post's category terms
+// only: no title, body, excerpt, status, author, dates or meta. It replaces the post's
+// categories with the ones named (that is how "Uncategorized" goes away).
+// Safety: only posts this plugin published (they carry _8ight_published_at or the article
+// wrap), never the site owner's own posts; a name the site does not have is refused unless
+// create_missing is true, so a typo cannot add a public category; nothing changes unless
+// every name resolves; dry_run reports the plan and changes nothing. The answer carries a
+// fingerprint of the body and the modified date before and after, as proof.
+function eightai_set_categories(WP_REST_Request $request) {
+    $post_id = (int) $request->get_param('post_id');
+    $names   = $request->get_param('categories');
+    $create  = (bool) $request->get_param('create_missing');
+    $dry     = (bool) $request->get_param('dry_run');
+
+    $post = $post_id > 0 ? get_post($post_id) : null;
+    if (!$post || $post->post_type !== 'post') {
+        return new WP_Error('not_found', 'No post with this post_id.', ['status' => 404]);
+    }
+    $ours = get_post_meta($post->ID, '_8ight_published_at', true) !== ''
+        || preg_match('~\bdata-(?:8ight|sb)=["\']article-wrap["\']~', (string) $post->post_content);
+    if (!$ours) {
+        return new WP_Error('not_ours', 'This post was not published by this plugin; its categories are left to the site owner.', ['status' => 403]);
+    }
+    if (!is_array($names)) $names = [];
+    $clean = [];
+    foreach ($names as $n) {
+        $n = is_string($n) ? trim(sanitize_text_field($n)) : '';
+        if ($n !== '' && !in_array($n, $clean, true)) $clean[] = $n;
+    }
+    if (!$clean || count($clean) > 10) {
+        return new WP_Error('bad_categories', 'categories must name 1 to 10 categories.', ['status' => 400]);
+    }
+
+    // Resolve every name first; nothing is written unless all of them resolve.
+    $ids = []; $missing = []; $to_create = [];
+    foreach ($clean as $n) {
+        $t = get_category_by_slug(sanitize_title($n));
+        if (!$t) $t = get_term_by('name', $n, 'category');
+        if ($t && !is_wp_error($t)) { $ids[] = (int) $t->term_id; continue; }
+        if ($create) $to_create[] = $n; else $missing[] = $n;
+    }
+    if ($missing) {
+        return new WP_Error('unknown_categories', 'The site has no category named: ' . implode(', ', $missing) . '. Nothing was changed. Send create_missing: true to add them.', ['status' => 400, 'missing' => $missing]);
+    }
+
+    $name_of = function ($post_id) {
+        return array_values(array_map(function ($t) { return $t->name; }, wp_get_post_categories($post_id, ['fields' => 'all'])));
+    };
+    $before = [
+        'categories'        => $name_of($post->ID),
+        'content_sha1'      => sha1((string) $post->post_content),
+        'title'             => $post->post_title,
+        'post_modified'     => $post->post_modified,
+        'post_modified_gmt' => $post->post_modified_gmt,
+    ];
+    if ($dry) {
+        return rest_ensure_response([
+            'success' => true, 'dry_run' => true, 'post_id' => $post->ID,
+            'before' => $before['categories'], 'would_set' => $clean, 'would_create' => $to_create,
+        ]);
+    }
+
+    foreach ($to_create as $n) {
+        // wp_insert_term(), never wp_insert_category(): the latter is not loaded on REST requests (2026-09-04).
+        $r = wp_insert_term($n, 'category');
+        if (!is_wp_error($r) && !empty($r['term_id'])) $ids[] = (int) $r['term_id'];
+        elseif (is_wp_error($r) && !empty($r->error_data['term_exists'])) $ids[] = (int) $r->error_data['term_exists'];
+        else return new WP_Error('create_failed', 'Could not create the category ' . $n . '. Nothing was changed.', ['status' => 500]);
+    }
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+
+    $r = wp_set_post_terms($post->ID, $ids, 'category', false);   // terms only; the post row is not written
+    if (is_wp_error($r)) return new WP_Error('set_failed', $r->get_error_message(), ['status' => 500]);
+
+    // A hook elsewhere could still touch the row; the modified date is put back as /publish does.
+    clean_post_cache($post->ID);
+    $now = get_post($post->ID);
+    if ($now->post_modified !== $before['post_modified'] || $now->post_modified_gmt !== $before['post_modified_gmt']) {
+        global $wpdb;
+        $wpdb->update($wpdb->posts, ['post_modified' => $before['post_modified'], 'post_modified_gmt' => $before['post_modified_gmt']], ['ID' => $post->ID]);
+        clean_post_cache($post->ID);
+        $now = get_post($post->ID);
+    }
+    $after = [
+        'categories'    => $name_of($post->ID),
+        'content_sha1'  => sha1((string) $now->post_content),
+        'title'         => $now->post_title,
+        'post_modified' => $now->post_modified,
+    ];
+    eightai_log('Categories set on post ' . $post->ID . ': ' . implode(', ', $after['categories']));
+    return rest_ensure_response([
+        'success'           => true,
+        'post_id'           => $post->ID,
+        'url'               => get_permalink($post->ID),
+        'before'            => $before['categories'],
+        'after'             => $after['categories'],
+        'created'           => $to_create,
+        'content_unchanged' => $after['content_sha1'] === $before['content_sha1'] && $after['title'] === $before['title'],
+        'modified_unchanged'=> $after['post_modified'] === $before['post_modified'],
+        'content_sha1'      => $after['content_sha1'],
     ]);
 }
 
@@ -1344,7 +1465,7 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories'],
         // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
         'audio_host'     => eightai_audio_host_option(),
         // 1.8.0: the article skin (mode, preset, approval), or null when it was never set.
