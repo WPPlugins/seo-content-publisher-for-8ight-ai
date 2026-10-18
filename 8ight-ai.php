@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.9.4
+ * Version: 1.10.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.9.4');
+define('EIGHTAI_VERSION', '1.10.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -27,6 +27,11 @@ require_once EIGHTAI_PLUGIN_DIR . 'includes/preferred-source.php';
 require_once EIGHTAI_PLUGIN_DIR . 'includes/related-style.php';
 // 1.9.2 (2026-10-13): one small site-wide stylesheet, empty unless /fix-settings sets it.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/site-css.php';
+// 1.10.0 (2026-10-17): a magazine layout for the posts page, off unless /fix-settings turns it on.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/blog-index.php';
+require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/nh-magazine.php';
+// 1.10.0 (2026-10-18): article and posts-page descriptions for All in One SEO, off unless /fix-settings sets them.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-descriptions.php';
 
 // ============================================================
 //  ACTIVATION / DEACTIVATION
@@ -1465,7 +1470,7 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions'],
         // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
         'audio_host'     => eightai_audio_host_option(),
         // 1.8.0: the article skin (mode, preset, approval), or null when it was never set.
@@ -1479,6 +1484,11 @@ function eightai_health() {
         'site_css_global' => eightai_site_css_public_state(),
         // 1.9.2: whether related titles cut at 110 characters are printed whole (default true).
         'related_titles' => get_option('eightai_related_titles') !== 'off',
+        // 1.10.0: the posts-page layout (mode, preset, region, image count), or null.
+        'blog_index'     => eightai_bi_public_state(),
+        'blog_index_presets' => array_keys(eightai_bi_presets()),
+        // 1.10.0: descriptions printed through All in One SEO, or null.
+        'seo_descriptions' => eightai_seod_public_state(),
     ]);
 }
 
@@ -1583,6 +1593,22 @@ function eightai_fix_settings(WP_REST_Request $request) {
         $applied['site_css_global'] = $saved;
         $applied['purged'] = eightai_purge_page_cache();
     }
+    /* The posts-page layout (1.10.0): {mode: off|preview|on, preset, agency, approved_at, config}.
+       null or "off" turns it off; config.region is required. Purges the page cache so the
+       blog page shows the change at once. */
+    if (array_key_exists('blog_index', $params)) {
+        $saved = eightai_bi_save($params['blog_index']);
+        if (is_wp_error($saved)) return $saved;
+        $applied['blog_index'] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
+    /* Descriptions for All in One SEO (1.10.0): {posts_page: "text", our_posts: bool}; null clears. */
+    if (array_key_exists('seo_descriptions', $params)) {
+        $saved = eightai_seod_save($params['seo_descriptions']);
+        if (is_wp_error($saved)) return $saved;
+        $applied['seo_descriptions'] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
     if (!empty($params['flush_sitemap'])) {
         eightai_flush_sitemap_cache();
         $applied['flush_sitemap'] = true;
@@ -1603,6 +1629,8 @@ function eightai_fix_settings(WP_REST_Request $request) {
         'related_style'   => eightai_rel_public_state(),
         'site_css_global' => eightai_site_css_public_state(),
         'related_titles'  => get_option('eightai_related_titles') !== 'off',
+        'blog_index'      => eightai_bi_public_state(),
+        'seo_descriptions'=> eightai_seod_public_state(),
     ];
     eightai_log('fix-settings applied: ' . wp_json_encode($applied));
     return rest_ensure_response(['success' => true, 'applied' => $applied]);
