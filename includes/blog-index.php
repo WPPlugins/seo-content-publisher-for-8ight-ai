@@ -413,16 +413,7 @@ function eightai_bi_render($s) {
     }
 
     // The front page of the blog: lead, latest, the press, the archive.
-    $pics = array_values(array_filter($all, function ($it) { return !empty($it['img']) && !$it['news']; }));
-    $lead = null;
-    foreach ($pics as $it) if ($c['lead'] && $it['id'] === $c['lead']) $lead = $it;
-    if (!$lead && $pics) $lead = $pics[0];
-    $used = $lead ? [$lead['id'] => true] : [];
-    $latest = [];
-    foreach ($pics as $it) { if (count($latest) >= $c['latest']) break; if (empty($used[$it['id']])) { $latest[] = $it; $used[$it['id']] = true; } }
-    $news = [];
-    foreach ($all as $it) { if (count($news) >= $c['news']) break; if ($it['news'] && empty($used[$it['id']])) { $news[] = $it; $used[$it['id']] = true; } }
-    $rest = array_values(array_filter($all, function ($it) use ($used) { return empty($used[$it['id']]); }));
+    list($lead, $latest, $news, $rest) = eightai_bi_front_split($all, $c);
 
     if ($paged > 1) {
         $per = max(1, (int) $c['list']);
@@ -440,3 +431,54 @@ function eightai_bi_render($s) {
     $h .= eightai_bi_list($arch, $L['archive'], $more);
     return $h . '</div>';
 }
+
+/** The front page's parts, in one place so the render, the redirect and the next link agree. */
+function eightai_bi_front_split($all, $c) {
+    $pics = array_values(array_filter($all, function ($it) { return !empty($it['img']) && !$it['news']; }));
+    $lead = null;
+    foreach ($pics as $it) if ($c['lead'] && $it['id'] === $c['lead']) $lead = $it;
+    if (!$lead && $pics) $lead = $pics[0];
+    $used = $lead ? [$lead['id'] => true] : [];
+    $latest = [];
+    foreach ($pics as $it) { if (count($latest) >= $c['latest']) break; if (empty($used[$it['id']])) { $latest[] = $it; $used[$it['id']] = true; } }
+    $news = [];
+    foreach ($all as $it) { if (count($news) >= $c['news']) break; if ($it['news'] && empty($used[$it['id']])) { $news[] = $it; $used[$it['id']] = true; } }
+    $rest = array_values(array_filter($all, function ($it) use ($used) { return empty($used[$it['id']]); }));
+    return [$lead, $latest, $news, $rest];
+}
+
+/** How many pages the layout fills for this request: a section or a search is one page. */
+function eightai_bi_page_count($s) {
+    static $memo = null;
+    if ($memo !== null) return $memo;
+    $c = $s['config'];
+    if (!empty($_GET['category_name']) || (isset($_GET['s']) && $_GET['s'] !== '')) return $memo = 1;   // phpcs:ignore WordPress.Security.NonceVerification
+    list(, , , $rest) = eightai_bi_front_split(eightai_bi_posts($s), $c);
+    $extra = max(0, count($rest) - (int) $c['archive']);
+    return $memo = 1 + (int) ceil($extra / max(1, (int) $c['list']));
+}
+
+// 1.10.1 (2026-10-19, Nadav; Maya found /blog/page/2/ on nationalhomes.com showing the theme's old
+// listing, because the layout had nothing for page 2): a page of the posts page that the layout does
+// not fill is sent to the first page for good (301), with the section or search kept, and the SEO
+// plugin is told there is no next page. Only while the layout is active for everyone (mode on);
+// preview never redirects a visitor.
+add_action('template_redirect', function () {
+    $s = eightai_bi_for_request();
+    if (!$s || $s['mode'] !== 'on') return;
+    $paged = max(1, (int) get_query_var('paged'));
+    if ($paged < 2 || $paged <= eightai_bi_page_count($s)) return;
+    $args = [];
+    if (!empty($_GET['category_name'])) $args['category_name'] = sanitize_title(wp_unslash((string) $_GET['category_name']));   // phpcs:ignore WordPress.Security.NonceVerification
+    if (isset($_GET['s']) && $_GET['s'] !== '') $args['s'] = sanitize_text_field(wp_unslash((string) $_GET['s']));            // phpcs:ignore WordPress.Security.NonceVerification
+    wp_safe_redirect(eightai_bi_blog_url($args), 301);
+    exit;
+}, 2);
+
+function eightai_bi_no_next($link) {
+    $s = eightai_bi_for_request();
+    if (!$s || $s['mode'] !== 'on') return $link;
+    $paged = max(1, (int) get_query_var('paged'));
+    return $paged >= eightai_bi_page_count($s) ? '' : $link;
+}
+add_filter('aioseo_next_link', 'eightai_bi_no_next', 99);
