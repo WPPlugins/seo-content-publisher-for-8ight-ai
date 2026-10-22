@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.10.1
+ * Version: 1.10.2
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.10.1');
+define('EIGHTAI_VERSION', '1.10.2');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -374,6 +374,8 @@ function eightai_ping() {
         'url'     => get_home_url(),
         'version' => EIGHTAI_VERSION,
         'wp'      => get_bloginfo('version'),
+        // 1.10.2: the PHP version, so a security release can be checked across sites.
+        'php'     => PHP_VERSION,
         'time'    => current_time('mysql'),
     ]);
 }
@@ -1453,6 +1455,17 @@ function eightai_indexnow_status() {
     $log = get_option('eightai_indexnow_log', []);
     return ['key_url' => 'https://' . eightai_indexnow_host() . '/' . eightai_indexnow_key() . '.txt', 'last' => (is_array($log) && $log) ? $log[0] : null];
 }
+/* 1.10.2: true when this PHP build has the 2026-10-21 security fixes (8.2.35, 8.3.36, 8.4.27, 8.5.12),
+   false when it does not or its branch no longer gets security fixes, null for a branch this list does
+   not know (a newer one). Read only; nothing on the site changes. */
+function eightai_php_patched() {
+    $fixed = ['8.2' => 35, '8.3' => 36, '8.4' => 27, '8.5' => 12];
+    $branch = PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION;
+    if (version_compare($branch, '8.2', '<')) return false;
+    if (!isset($fixed[$branch])) return null;
+    return PHP_RELEASE_VERSION >= $fixed[$branch];
+}
+
 function eightai_health() {
     $counts = wp_count_posts('post');
     $seo = 'none';
@@ -1463,6 +1476,11 @@ function eightai_health() {
         'success'        => true,
         'plugin_version' => EIGHTAI_VERSION,
         'wp_version'     => get_bloginfo('version'),
+        // 1.10.2 (2026-10-21, after the PHP security release of that day): the PHP this site
+        // runs, how it runs, and whether that build carries the latest security fixes.
+        'php_version'    => PHP_VERSION,
+        'php_sapi'       => PHP_SAPI,
+        'php_patched'    => eightai_php_patched(),
         'indexnow'       => eightai_indexnow_status(),
         'blog_public'    => (int) get_option('blog_public'),
         'posts_published'=> (int) $counts->publish,
@@ -1470,7 +1488,7 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version'],
         // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
         'audio_host'     => eightai_audio_host_option(),
         // 1.8.0: the article skin (mode, preset, approval), or null when it was never set.
