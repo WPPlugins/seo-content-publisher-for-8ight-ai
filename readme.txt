@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.10.2
+Stable tag: 1.11.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -23,6 +23,10 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 Google preferred sources button (off by default). When the platform turns it on for a site that Google lists in its source preferences tool, single posts load Google's script https://news.google.com/swg/js/v1/publisher.js, which draws Google's "Add to preferred sources" button. A reader who clicks it goes to Google to add the site as a preferred source in Google Search. The script is loaded from Google and is subject to Google's Terms of Service (https://policies.google.com/terms) and Privacy Policy (https://policies.google.com/privacy). Nothing about the site's visitors is sent by this plugin. While the setting is off (the default), the script is not loaded.
 
 == Changelog ==
+
+= 1.11.0 =
+* Security: the plugin no longer changes how the site answers cross-site requests on WordPress's own REST routes. Its own routes answer only the platform's exact addresses, and never with cookies allowed. Earlier versions answered any address ending in vercel.app.
+* Privacy: the visitor counters and the callback form now send to the site's own address, and the site passes the call on to the platform. The platform's database address and public key are no longer printed in the site's pages. What is counted is unchanged.
 
 = 1.10.2 =
 * New: the platform's health check now reports the PHP version the site runs and whether it carries the PHP security fixes released on 21 October 2026, so sites that still need a PHP update can be found quickly. Read only: nothing on the site changes.

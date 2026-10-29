@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.10.2
+ * Version: 1.11.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.10.2');
+define('EIGHTAI_VERSION', '1.11.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -68,31 +68,63 @@ function eightai_generate_key() {
 //  REST API ENDPOINTS
 // ============================================================
 
-// CORS headers for 8ight.ai dashboard
+// CORS for the platform's own screens (1.11.0, security review 2026-10-29).
+// Before 1.11.0 this filter replaced WordPress's own CORS handling on EVERY REST
+// route of the site and answered any *.vercel.app page with its own origin and
+// credentials allowed. Now WordPress's own handling stays in place for the site's
+// other routes, and this plugin's routes answer only the exact origins below,
+// never with credentials (the platform sends a Bearer key, not cookies; publishing
+// itself is server to server and needs no CORS at all).
 add_action('rest_api_init', function() {
-    remove_filter('rest_pre_serve_request', 'rest_send_cors_headers');
-    add_filter('rest_pre_serve_request', function($value) {
-        $origin = get_http_origin();
-        $allowed = ['https://app.8ight.ai', 'https://8ight-app.vercel.app', 'https://8ight.ai'];
-        if (in_array($origin, $allowed) || strpos($origin, 'vercel.app') !== false) {
-            header('Access-Control-Allow-Origin: ' . $origin);
-        } else {
-            header('Access-Control-Allow-Origin: https://8ight-app.vercel.app');
-        }
-        header('Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS');
-        header('Access-Control-Allow-Headers: Authorization, Content-Type, X-WP-Nonce');
-        header('Access-Control-Allow-Credentials: true');
-        if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-            status_header(200);
-            exit();
-        }
-        return $value;
-    });
+    add_filter('rest_pre_serve_request', 'eightai_cors_headers', 15, 4);
 }, 15);
+
+function eightai_cors_allowed_origins() {
+    return ['https://app.8ight.ai', 'https://agency.8ight.ai', 'https://admin.8ight.ai', 'https://8ight.ai'];
+}
+
+function eightai_cors_headers($served, $result = null, $request = null, $server = null) {
+    if (!($request instanceof WP_REST_Request)) return $served;
+    $route = (string) $request->get_route();
+    if (strpos($route, '/' . EIGHTAI_API_NAMESPACE . '/') !== 0) return $served;
+    // WordPress core (rest_send_cors_headers, priority 10) has already answered with
+    // the caller's origin and credentials allowed; on this plugin's routes that is
+    // narrowed to the exact list, and credentials are never allowed.
+    if (!headers_sent()) header_remove('Access-Control-Allow-Credentials');
+    $origin = get_http_origin();
+    if (!$origin || !in_array($origin, eightai_cors_allowed_origins(), true)) {
+        if (!headers_sent()) header_remove('Access-Control-Allow-Origin');
+        return $served;
+    }
+    header('Access-Control-Allow-Origin: ' . $origin);
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Authorization, Content-Type');
+    header('Access-Control-Max-Age: 600');
+    header('Vary: Origin', false);
+    return $served;
+}
 
 add_action('rest_api_init', 'eightai_register_routes');
 
 function eightai_register_routes() {
+
+    // First-party relays for the visitor beacons and the callback form (1.11.0).
+    // Public by design (a visitor's browser calls them), fixed destinations only.
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/b', [
+        'methods'             => 'POST',
+        'callback'            => 'eightai_relay_page_beacon',
+        'permission_callback' => '__return_true',
+    ]);
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/v', [
+        'methods'             => 'GET',
+        'callback'            => 'eightai_relay_article_view',
+        'permission_callback' => '__return_true',
+    ]);
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/lead', [
+        'methods'             => 'POST',
+        'callback'            => 'eightai_relay_lead',
+        'permission_callback' => '__return_true',
+    ]);
 
     // Ping — test connectivity
     register_rest_route(EIGHTAI_API_NAMESPACE, '/ping', [
@@ -1699,11 +1731,12 @@ function eightai_lead_form($atts = []) {
         'heading'  => '',
         'note'     => '',
         'phone'    => '',
-        'endpoint' => 'https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/lead-capture',
+        'endpoint' => '',   // 1.11.0: empty = this site's own relay (eightai_relay_lead)
         'key'      => '',   // routes the notification to the business's own inbox
     ], is_array($atts) ? $atts : []);
 
     $id = 'e8lf' . wp_rand(1000, 9999);
+    if ($a['endpoint'] === '') $a['endpoint'] = wp_make_link_relative(rest_url(EIGHTAI_API_NAMESPACE . '/lead'));
     $services = array_values(array_filter(array_map('trim', explode(',', $a['services']))));
     $tel = preg_replace('/[^0-9+]/', '', $a['phone']);
 
@@ -1867,9 +1900,10 @@ add_action('wp_head', function () {
 add_action('wp_footer', 'eightai_click_beacon', 99);
 function eightai_click_beacon() {
     if (is_admin() || !is_singular('post')) return;
-    $endpoint = 'https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/track-pageview';
-    $anon = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpweG5teWRuamRsZmpxenJwbmdtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM4ODE5NjgsImV4cCI6MjA4OTQ1Nzk2OH0.PHbEpn5OGDTASdLLyHWSfIzPxcoUeunM9akF8RbfPuQ';
-    echo "\n<script>(function(){try{var s=" . json_encode($endpoint) . "+\"?apikey=" . esc_js($anon) . "&u=\"+encodeURIComponent(location.href)+\"&r=\"+encodeURIComponent(document.referrer);var i=new Image();i.src=s;}catch(e){}})();</script>\n";
+    // 1.11.0: the beacon goes to this site's own address; the relay below passes it on.
+    // No project address and no key are printed into the page any more.
+    $endpoint = wp_make_link_relative(rest_url(EIGHTAI_API_NAMESPACE . '/v'));
+    echo "\n<script>(function(){try{var s=" . wp_json_encode($endpoint) . ";s+=(s.indexOf('?')<0?'?':'&')+\"u=\"+encodeURIComponent(location.href)+\"&r=\"+encodeURIComponent(document.referrer);var i=new Image();i.src=s;}catch(e){}})();</script>\n";
 }
 
 // ============================================================
@@ -1885,12 +1919,97 @@ function eightai_click_beacon() {
 add_action('wp_footer', 'eightai_page_beacon', 99);
 function eightai_page_beacon() {
     if (is_admin()) return;
-    $endpoint = 'https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/page-beacon';
+    $endpoint = wp_make_link_relative(rest_url(EIGHTAI_API_NAMESPACE . '/b'));   // 1.11.0: this site's own relay
     echo "\n<script>(function(){try{var d=JSON.stringify({h:location.hostname,p:location.pathname,r:document.referrer||''});"
        . "var u=" . wp_json_encode($endpoint) . ";"
        . "if(navigator.sendBeacon){navigator.sendBeacon(u,new Blob([d],{type:'text/plain'}));}"
        . "else{fetch(u,{method:'POST',body:d,headers:{'Content-Type':'text/plain'},keepalive:true}).catch(function(){});}"
        . "}catch(e){}})();</script>\n";
+}
+
+// ============================================================
+//  FIRST-PARTY RELAYS (1.11.0, security review 2026-10-29)
+//  Until 1.10.x every page printed the platform's database project
+//  address (and, on articles, its public key) into the HTML for the
+//  visitor beacons and the callback form. Now the browser only talks
+//  to this site; the site passes the call on, server to server, to a
+//  fixed destination. Nothing is stored here and nothing else can be
+//  reached through these routes. The visitor's browser and address are
+//  passed on so bot filtering and the daily unique count still work.
+// ============================================================
+function eightai_edge_url($fn) {
+    $allowed = ['page-beacon', 'track-pageview', 'lead-capture'];
+    if (!in_array($fn, $allowed, true)) return '';
+    return 'https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/' . $fn;
+}
+
+function eightai_visitor_headers() {
+    $h = [];
+    $ua = isset($_SERVER['HTTP_USER_AGENT']) ? substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 500) : '';
+    if ($ua !== '') $h['User-Agent'] = $ua;
+    $ip = '';
+    foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'REMOTE_ADDR'] as $k) {
+        if (!empty($_SERVER[$k])) { $ip = trim(explode(',', (string) $_SERVER[$k])[0]); break; }
+    }
+    // The platform's edge replaces X-Forwarded-For with this server's address, so the visitor's
+    // address travels in its own header (used only for the daily unique-visitor hash).
+    if ($ip !== '' && filter_var($ip, FILTER_VALIDATE_IP)) { $h['X-Forwarded-For'] = $ip; $h['X-8ight-Visitor-IP'] = $ip; }
+    foreach (['HTTP_ORIGIN' => 'Origin', 'HTTP_REFERER' => 'Referer', 'HTTP_SEC_CH_UA' => 'Sec-CH-UA'] as $k => $name) {
+        if (!empty($_SERVER[$k])) $h[$name] = substr((string) $_SERVER[$k], 0, 1000);
+    }
+    return $h;
+}
+
+function eightai_relay_page_beacon(WP_REST_Request $request) {
+    $body = (string) $request->get_body();
+    if ($body !== '' && strlen($body) <= 4096) {
+        wp_remote_post(eightai_edge_url('page-beacon'), [
+            'timeout'     => 3,
+            'redirection' => 0,
+            'headers'     => array_merge(eightai_visitor_headers(), ['Content-Type' => 'text/plain']),
+            'body'        => $body,
+        ]);
+    }
+    return new WP_REST_Response(null, 204);
+}
+
+function eightai_relay_article_view(WP_REST_Request $request) {
+    $u = substr((string) $request->get_param('u'), 0, 2000);
+    $r = substr((string) $request->get_param('r'), 0, 2000);
+    if ($u !== '') {
+        wp_remote_get(add_query_arg(['u' => rawurlencode($u), 'r' => rawurlencode($r)], eightai_edge_url('track-pageview')), [
+            'timeout'     => 3,
+            'redirection' => 0,
+            'headers'     => eightai_visitor_headers(),
+        ]);
+    }
+    $res = new WP_REST_Response(null, 204);
+    $res->header('Cache-Control', 'no-store');
+    return $res;
+}
+
+function eightai_relay_lead(WP_REST_Request $request) {
+    $body = (string) $request->get_body();
+    if ($body === '' || strlen($body) > 16384) {
+        return new WP_REST_Response(['ok' => false, 'error' => 'bad request'], 400);
+    }
+    $r = wp_remote_post(eightai_edge_url('lead-capture'), [
+        'timeout'     => 20,
+        'redirection' => 0,
+        'headers'     => array_merge(eightai_visitor_headers(), ['Content-Type' => 'application/json']),
+        'body'        => $body,
+    ]);
+    if (is_wp_error($r)) {
+        return new WP_REST_Response(['ok' => false, 'error' => 'unreachable'], 502);
+    }
+    $code = (int) wp_remote_retrieve_response_code($r);
+    $data = json_decode((string) wp_remote_retrieve_body($r), true);
+    // Only the answer the form reads goes back to the browser.
+    $out = ['ok' => is_array($data) && !empty($data['ok'])];
+    if (!$out['ok'] && is_array($data) && isset($data['error']) && is_string($data['error'])) {
+        $out['error'] = substr($data['error'], 0, 200);
+    }
+    return new WP_REST_Response($out, $code >= 200 && $code < 600 ? $code : 502);
 }
 
 // Add 8ight.ai favicon to client sites (only if no custom favicon set)
