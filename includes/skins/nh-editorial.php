@@ -57,6 +57,7 @@ add_filter('eightai_article_skin_clean_config', function ($c, $raw) {
     if (!empty($raw['byline_skip']) && is_array($raw['byline_skip'])) {
         $c['byline_skip'] = array_slice(array_values(array_filter(array_map(function ($x) { return sanitize_title((string) $x); }, $raw['byline_skip']))), 0, 20);
     }
+    if (array_key_exists('journal', $raw)) $c['journal'] = !empty($raw['journal']);   // 1.11.1: the journal layer, opt-in
     return $c;
 }, 10, 2);
 
@@ -141,6 +142,12 @@ function eightai_skin_build_nh_editorial($content, $post, $s) {
         $fs  = $fm[0][1];
         $nx  = strpos($c, '<h2', $fs + strlen($fm[0][0]));
         $nx  = $nx === false ? strlen($c) : $nx;
+        // the section ends where the article wrap ends (1.11.1, 2026-11-01, Nadav): with the FAQ as
+        // the last h2 it ran to the end of the content and swallowed the wrap's </div>; the browser
+        // closed the wrap early and whatever is stored after the wrap (the narration player,
+        // Related reading) fell out of .ed-skin as its own column of the theme's flex row.
+        $we  = eightai_nh_editorial_wrap_end($c);
+        if ($we !== false && $we > $fs && $we < $nx) $nx = $we;
         $sec = '<section class="ed-faq">' . rtrim(substr($c, $fs, $nx - $fs)) . "\n</section>\n\n";
         $c   = substr($c, 0, $fs) . $sec . substr($c, $nx);
         $lp  = strrpos(substr($c, 0, $fs), '<p>');
@@ -152,6 +159,21 @@ function eightai_skin_build_nh_editorial($content, $post, $s) {
     $open = strrpos(substr($c, 0, strpos($c, 'article-wrap')), '<div');
     $c = substr($c, 0, $open) . $mast . substr($c, $open);
     return '<div class="ed-skin ed-preset-nh-editorial">' . $c . '</div>';
+}
+
+/** Offset of the article wrap's own closing </div> in $c, or false (1.11.1). */
+function eightai_nh_editorial_wrap_end($c) {
+    $at = strpos($c, 'data-sb="article-wrap"');
+    if ($at === false) $at = strpos($c, 'data-8ight="article-wrap"');
+    if ($at === false) return false;
+    $open = strrpos(substr($c, 0, $at), '<div');
+    if ($open === false || !preg_match_all('~<div\b|</div>~i', $c, $m, PREG_OFFSET_CAPTURE, $open)) return false;
+    $d = 0;
+    foreach ($m[0] as $t) {
+        $d += ($t[0][1] === '/') ? -1 : 1;
+        if ($d === 0) return $t[1];
+    }
+    return false;
 }
 
 function eightai_skin_css_nh_editorial() {
@@ -232,3 +254,48 @@ function eightai_skin_native_css_nh_editorial() {
 CSS;
 }
 
+
+/**
+ * The journal layer (1.11.1, 2026-11-01, Nadav; founder approved the screenshots of round 2).
+ * A typographic masthead instead of the theme's photo banner, a 12-column article grid with a
+ * 680px reading column and numbered sections, the sidebar under the story, and an editorial
+ * index for the posts page. Presentation only: no stored word, link or picture changes, the
+ * theme's header, menu and footer are left alone. It prints only where this preset is active:
+ * a skinned single post, and the posts page of a site whose skin is nh-editorial, and only when
+ * the site has asked for it (config.journal = true through /fix-settings). Its motion
+ * runs only with the script (transform and clip only, native scroll, prefers-reduced-motion
+ * honoured); without the script every word is visible.
+ */
+function eightai_nh_journal_active() {
+    $o = eightai_skin_state();
+    if (!$o || ($o['preset'] ?? '') !== 'nh-editorial' || empty($o['config']['journal'])) return false;
+    if (is_admin() || is_feed() || (defined('REST_REQUEST') && REST_REQUEST) || is_embed()) return false;
+    if (is_singular('post')) {
+        $s = eightai_skin_for_request();
+        return $s && ($s['preset'] ?? '') === 'nh-editorial' && empty($s['native']);
+    }
+    if (is_home()) {
+        $s = eightai_skin_state();
+        if (!$s || ($s['preset'] ?? '') !== 'nh-editorial') return false;
+        return $s['mode'] === 'on' || current_user_can('edit_posts');
+    }
+    return false;
+}
+function eightai_nh_journal_asset($name) {
+    static $memo = [];
+    if (!isset($memo[$name])) {
+        $f = __DIR__ . '/assets/' . $name;
+        $memo[$name] = is_readable($f) ? (string) file_get_contents($f) : '';
+    }
+    return $memo[$name];
+}
+add_action('wp_head', function () {
+    if (!eightai_nh_journal_active()) return;
+    $css = eightai_nh_journal_asset('nh-journal.css');
+    if ($css !== '') echo "\n<style id=\"ed-journal-css\">" . str_replace('<', '', $css) . "</style>\n";
+}, 101);
+add_action('wp_footer', function () {
+    if (!eightai_nh_journal_active()) return;
+    $js = eightai_nh_journal_asset('nh-journal.js');
+    if ($js !== '' && stripos($js, '</script') === false) echo "\n<script id=\"ed-journal-js\">" . $js . "</script>\n";
+}, 100);
