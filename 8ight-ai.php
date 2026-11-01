@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.11.1
+ * Version: 1.11.2
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.11.1');
+define('EIGHTAI_VERSION', '1.11.2');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -1118,78 +1118,92 @@ function eightai_admin_menu() {
     add_action('admin_enqueue_scripts', function($admin_hook) use ($hook) {
         if ($admin_hook !== $hook) return;
 
-        /* The page wears the 8ight.ai system (1.5.0): paper ground, ink rules,
-           white frames with a hard shadow, lime for the one action, violet for
-           emphasis, a mono face for labels. No web fonts are loaded on a
-           customer's admin; the stack uses Inter where it is installed. */
+        /* The page wears the 8ight.ai look of 2026-10 (v13): near-black, one calm column, neutral greys,
+           hairlines, a white primary button, lime only for the status light. No violet, no serif italic,
+           no web fonts on a customer's admin (Inter where installed). WP's own admin chrome is untouched:
+           every rule is scoped to #eightai-wrap. */
         wp_register_style('eightai-admin', false);
         wp_enqueue_style('eightai-admin');
         wp_add_inline_style('eightai-admin', '
-            #eightai-wrap{--paper:#f5f3ec;--ink:#0d0e0d;--lime:#d8ff4f;--violet:#8e6dff;--line:#cbc9c0;--dim:#5c5b54;--white:#fff;--mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-              max-width:880px;margin:24px 0 40px;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);
-              background:var(--paper);border:1px solid var(--ink);border-radius:4px;box-shadow:6px 6px 0 var(--ink);padding:28px 32px 32px;box-sizing:border-box}
+            #eightai-wrap{--bg:#0b0b0c;--panel:#141416;--text:#ededed;--dim:#a1a1a6;--mute:#6e6e73;--line:rgba(255,255,255,.09);--line2:rgba(255,255,255,.16);--lime:#d8ff4f;
+              max-width:860px;margin:20px 20px 40px 0;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-weight:400;color:var(--text);
+              background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:36px 40px 28px;box-sizing:border-box;-webkit-font-smoothing:antialiased;position:relative;overflow:hidden}
+            #eightai-wrap::before{content:"";position:absolute;left:40px;right:40px;top:0;height:1px;background:linear-gradient(90deg,transparent,var(--lime),transparent);opacity:.55}
             #eightai-wrap *{box-sizing:border-box}
-            #eightai-wrap h1,#eightai-wrap h2,#eightai-wrap p{color:var(--ink)}
-            .e8-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
-            .e8-chip{display:inline-block;background:var(--ink);border-radius:8px;line-height:0}
-            .e8-chip img{height:48px;width:auto;display:block}
-            .e8-status{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-            .e8-pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);background:var(--white);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--ink)}
-            .e8-pill i{width:8px;height:8px;border-radius:50%;background:var(--lime);border:1px solid var(--ink);display:inline-block}
-            .e8-pill.wait i{background:#ffd23f}
-            .e8-pill.mono{font-family:var(--mono);font-weight:500;letter-spacing:0}
-            .e8-h1{font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.1;margin:0 0 6px;padding:0}
-            .e8-h1 em{font-style:italic;font-family:Georgia,"Times New Roman",serif;font-weight:400;color:var(--violet)}
-            .e8-lede{margin:0 0 22px;color:var(--dim);font-size:14px;max-width:62ch}
-            .e8-stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--ink);background:var(--white);border-radius:4px;margin-bottom:26px;overflow:hidden}
-            .e8-stat{padding:14px 16px;border-right:1px solid var(--line)}
-            .e8-stat:last-child{border-right:0}
-            .e8-stat b{display:block;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1}
-            .e8-stat span{display:block;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-top:6px;font-family:var(--mono)}
-            .e8-row{display:grid;grid-template-columns:64px 1fr;border-top:1px solid var(--ink);padding:22px 0}
-            .e8-row:last-of-type{border-bottom:1px solid var(--ink)}
-            .e8-n{font-family:var(--mono);font-size:13px;color:var(--dim);padding-top:4px}
-            .e8-row h2{font-size:17px;font-weight:800;letter-spacing:-.01em;margin:0 0 4px;padding:0;grid-column:2}
-            .e8-row p.sub{margin:0 0 14px;color:var(--dim);font-size:13px;grid-column:2}
-            .e8-body{grid-column:2}
-            .e8-frame{background:var(--white);border:1px solid var(--ink);border-radius:4px;box-shadow:4px 4px 0 var(--ink);padding:14px 16px}
-            .e8-key{display:flex;align-items:center;gap:12px}
-            .e8-key code{flex:1;font-family:var(--mono);font-size:13px;word-break:break-all;background:none;padding:0;color:var(--ink)}
-            #eightai-wrap .e8-btn{font:inherit;font-weight:700;font-size:13px;line-height:1.2;border:1px solid var(--ink);border-radius:4px;padding:9px 16px;cursor:pointer;background:var(--white);color:var(--ink);box-shadow:3px 3px 0 var(--ink);transition:transform .08s,box-shadow .08s}
-            #eightai-wrap .e8-btn:hover{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
-            #eightai-wrap .e8-btn.go{background:var(--lime)}
-            #eightai-wrap .e8-btn.quiet{box-shadow:none;border-color:var(--line);color:var(--dim);font-weight:600}
-            #eightai-wrap .e8-btn.quiet:hover{transform:none;border-color:var(--ink);color:var(--ink)}
-            .e8-meta{font-family:var(--mono);font-size:12px;color:var(--dim);margin-top:10px;word-break:break-all}
-            .e8-meta b{color:var(--ink);font-weight:600}
-            .e8-note{margin:12px 0;font-size:12.5px;color:var(--dim)}
-            .e8-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
-            .e8-field label{display:block;font-size:12px;font-weight:700;margin-bottom:6px;letter-spacing:.02em}
-            #eightai-wrap .e8-field select{width:100%;max-width:none;font:inherit;font-size:13px;padding:8px 12px;border:1px solid var(--ink);border-radius:4px;background:var(--white);color:var(--ink);box-shadow:none;min-height:0;line-height:1.4}
-            .e8-toggle{grid-column:1/-1;display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:4px;background:var(--white);margin:0}
-            #eightai-wrap .e8-toggle input{margin:3px 0 0;width:16px;height:16px;accent-color:var(--ink)}
-            .e8-toggle b{display:block;font-size:13px}
-            .e8-toggle span span{display:block;font-size:12px;color:var(--dim);margin-top:2px;font-weight:400}
+            #eightai-wrap h1,#eightai-wrap h2,#eightai-wrap p,#eightai-wrap label,#eightai-wrap b{color:var(--text)}
+            .e8-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:36px}
+            .e8-chip{display:inline-block;line-height:0}
+            .e8-chip img{height:40px;width:auto;display:block;border-radius:8px}
+            .e8-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+            .e8-pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line2);background:transparent;border-radius:999px;padding:6px 12px;font-size:12px;font-weight:500;color:var(--dim)}
+            .e8-pill i{width:7px;height:7px;border-radius:50%;background:var(--lime);box-shadow:0 0 8px rgba(216,255,79,.6);display:inline-block}
+            .e8-pill.wait i{background:#f5a524;box-shadow:none}
+            .e8-pill.mono{font-variant-numeric:tabular-nums}
+            .e8-h1{font-size:30px;font-weight:500;letter-spacing:-.025em;line-height:1.12;margin:0 0 10px;padding:0}
+            .e8-h1 em{font-style:normal;color:var(--dim)}
+            .e8-lede{margin:0 0 32px;color:var(--dim)!important;font-size:14.5px;line-height:1.6;max-width:62ch}
+            .e8-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:12px}
+            .e8-stat{padding:18px 16px 18px 0;min-width:0}
+            .e8-stat+.e8-stat{padding-left:16px;border-left:1px solid var(--line)}
+            .e8-stat b{display:block;font-size:24px;font-weight:500;letter-spacing:-.02em;line-height:1;font-variant-numeric:tabular-nums}
+            .e8-stat span{display:block;font-size:12px;color:var(--mute);margin-top:8px}
+            .e8-row{display:grid;grid-template-columns:56px minmax(0,1fr);border-top:1px solid var(--line);padding:28px 0}
+            .e8-row:last-of-type{border-bottom:1px solid var(--line)}
+            .e8-n{font-size:12px;color:var(--mute);padding-top:5px;font-variant-numeric:tabular-nums}
+            .e8-row h2{font-size:17px;font-weight:500;letter-spacing:-.01em;margin:0 0 6px;padding:0;grid-column:2}
+            .e8-row p.sub{margin:0 0 16px;color:var(--dim)!important;font-size:13.5px;line-height:1.55;grid-column:2}
+            .e8-body{grid-column:2;min-width:0}
+            .e8-frame{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+            .e8-key{display:flex;align-items:center;gap:12px;min-width:0}
+            .e8-key code{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;overflow-wrap:anywhere;background:none;padding:0;color:var(--text)}
+            #eightai-wrap .e8-btn{font:inherit;font-weight:500;font-size:13px;line-height:1.2;border:1px solid var(--line2);border-radius:999px;padding:9px 18px;cursor:pointer;background:transparent;color:var(--text);box-shadow:none;transition:background-color .2s ease,border-color .2s ease,transform .16s ease-out}
+            #eightai-wrap .e8-btn:hover{border-color:rgba(255,255,255,.4)}
+            #eightai-wrap .e8-btn:active{transform:scale(.97)}
+            #eightai-wrap .e8-btn:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+            #eightai-wrap .e8-btn.go{background:#fff;border-color:#fff;color:#0b0b0c}
+            #eightai-wrap .e8-btn.go:hover{background:#e6e6e6}
+            #eightai-wrap .e8-btn.quiet{color:var(--dim)}
+            .e8-meta{font-size:12px;color:var(--mute);margin-top:10px;overflow-wrap:anywhere}
+            .e8-meta b{color:var(--dim);font-weight:500}
+            .e8-note{margin:12px 0;font-size:12.5px;color:var(--mute)!important}
+            .e8-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 18px}
+            .e8-field{min-width:0}
+            .e8-field label{display:block;font-size:12.5px;font-weight:500;margin-bottom:8px;color:var(--dim)!important}
+            #eightai-wrap .e8-field select{width:100%;max-width:none;font:inherit;font-size:13.5px;padding:9px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--panel);color:var(--text);box-shadow:none;min-height:0;line-height:1.4}
+            #eightai-wrap .e8-field select:focus{border-color:rgba(255,255,255,.4);outline:none;box-shadow:none}
+            .e8-toggle{grid-column:1/-1;display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel);margin:0;cursor:pointer}
+            #eightai-wrap .e8-toggle input{margin:2px 0 0;width:16px;height:16px;accent-color:var(--lime)}
+            .e8-toggle b{display:block;font-size:13.5px;font-weight:500}
+            .e8-toggle span span{display:block;font-size:12.5px;color:var(--dim);margin-top:3px;font-weight:400}
             .e8-actions{grid-column:1/-1;display:flex;gap:10px;align-items:center;margin-top:4px}
-            .e8-facts{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--line);border-radius:4px;background:var(--white);overflow:hidden}
-            .e8-fact{padding:12px 14px;border-right:1px solid var(--line)}
-            .e8-fact:last-child{border-right:0}
-            .e8-fact span{display:block;font-family:var(--mono);font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
-            .e8-fact b{font-size:13px;font-weight:600}
-            .e8-fact b.empty{color:var(--dim);font-weight:400;font-style:italic}
-            .e8-log{border:1px solid var(--line);border-radius:4px;background:var(--white);overflow:hidden}
-            .e8-log div{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px}
-            .e8-log div:first-child{border-top:0}
-            .e8-log time{font-family:var(--mono);color:var(--dim);font-size:12px}
-            .e8-empty{padding:14px;color:var(--dim);font-style:italic;font-size:13px}
+            .e8-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+            .e8-fact{padding:14px 16px;min-width:0}
+            .e8-fact+.e8-fact{border-left:1px solid var(--line)}
+            .e8-fact span{display:block;font-size:12px;color:var(--mute);margin-bottom:6px}
+            .e8-fact b{font-size:13.5px;font-weight:500;overflow-wrap:anywhere}
+            .e8-fact b.empty{color:var(--mute)!important;font-weight:400}
+            .e8-log{border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden}
+            .e8-log>div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;padding:11px 16px;border-top:1px solid var(--line);font-size:13px;line-height:1.5}
+            .e8-log>div:first-child{border-top:0}
+            .e8-log time{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;padding-top:1px}
+            .e8-log span{min-width:0;overflow-wrap:anywhere;color:var(--text)}
+            .e8-log details{margin-top:6px}
+            .e8-log summary{cursor:pointer;color:var(--dim);font-size:12px;list-style:none}
+            .e8-log summary::-webkit-details-marker{display:none}
+            .e8-log summary::before{content:"+ ";color:var(--mute)}
+            .e8-log details[open] summary::before{content:"\2212  "}
+            .e8-log pre{margin:8px 0 0;padding:10px 12px;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:8px;color:var(--dim);font-size:11.5px;line-height:1.5;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+            .e8-empty{padding:14px 16px;color:var(--mute);font-size:13px}
             .e8-steps{margin:0;padding:0;list-style:none;counter-reset:s}
-            .e8-steps li{position:relative;padding:8px 0 8px 40px;font-size:13.5px;border-top:1px solid var(--line);counter-increment:s;margin:0}
+            .e8-steps li{position:relative;padding:10px 0 10px 40px;font-size:13.5px;border-top:1px solid var(--line);counter-increment:s;margin:0;color:var(--text)}
             .e8-steps li:first-child{border-top:0}
-            .e8-steps li:before{content:counter(s,decimal-leading-zero);position:absolute;left:0;top:9px;font-family:var(--mono);font-size:12px;color:var(--violet)}
-            .e8-steps a{color:var(--ink);font-weight:700;text-decoration:underline;text-decoration-color:var(--violet);text-underline-offset:3px}
-            .e8-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:22px;font-family:var(--mono);font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
-            .e8-foot a{color:var(--dim)}
-            @media (max-width:782px){#eightai-wrap{padding:20px 16px;margin-right:10px}.e8-stats{grid-template-columns:1fr 1fr}.e8-row{grid-template-columns:1fr}.e8-row h2,.e8-row p.sub,.e8-body{grid-column:1}.e8-n{display:none}.e8-fields,.e8-facts{grid-template-columns:1fr}.e8-fact{border-right:0;border-bottom:1px solid var(--line)}.e8-log div{grid-template-columns:1fr}}
+            .e8-steps li:before{content:counter(s,decimal-leading-zero);position:absolute;left:0;top:11px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+            .e8-steps a{color:var(--text);font-weight:500;text-decoration:underline;text-decoration-color:rgba(255,255,255,.35);text-underline-offset:3px}
+            .e8-steps a:hover{text-decoration-color:var(--text)}
+            .e8-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:24px;font-size:12px;color:var(--mute)}
+            .e8-foot a{color:var(--dim);text-decoration:none}
+            .e8-foot a:hover{color:var(--text)}
+            @media (max-width:782px){#eightai-wrap{padding:26px 18px 22px;margin:12px 10px 32px 0;border-radius:10px}#eightai-wrap::before{left:18px;right:18px}.e8-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.e8-stat:nth-child(3){padding-left:0;border-left:0}.e8-stat:nth-child(n+3){border-top:1px solid var(--line)}.e8-row{grid-template-columns:minmax(0,1fr)}.e8-row h2,.e8-row p.sub,.e8-body{grid-column:1}.e8-n{display:none}.e8-fields,.e8-facts{grid-template-columns:minmax(0,1fr)}.e8-fact+.e8-fact{border-left:0;border-top:1px solid var(--line)}.e8-log>div{grid-template-columns:minmax(0,1fr);gap:4px}}
         ');
 
         wp_register_script('eightai-admin', false, array(), EIGHTAI_VERSION, true);
@@ -1246,6 +1260,37 @@ function eightai_short_date($ymd) {
     if (!$ymd) return '';
     $t = strtotime($ymd);
     return $t ? date_i18n('M j', $t) : $ymd;
+}
+
+/** An activity line as a sentence (1.11.2, 2026-11-01, Nadav): the raw message stays in the log and
+ *  is shown only behind "Details" when it is long or machine-made. Returns [sentence, detail]. */
+function eightai_log_human($m) {
+    $m = trim($m);
+    if (strpos($m, 'fix-settings applied: ') === 0) {
+        $raw = substr($m, strlen('fix-settings applied: '));
+        $j = json_decode($raw, true);
+        $names = [
+            'site_css_global' => 'site styles', 'article_skin' => 'article design', 'blog_index' => 'blog page layout',
+            'related_style' => 'related reading style', 'preferred_source' => 'Google preferred source button',
+            'seo_descriptions' => 'search descriptions', 'audio_host' => 'narration host', 'blog_public' => 'search engine visibility',
+            'related_titles' => 'related titles', 'flush_sitemap' => 'sitemap',
+        ];
+        $parts = [];
+        if (is_array($j)) {
+            foreach ($j as $k => $v) {
+                if ($k === 'now' || $k === 'purged') continue;
+                $label = $names[$k] ?? str_replace('_', ' ', (string) $k);
+                if ($k === 'site_css_global' && is_array($v) && isset($v['bytes'])) $label .= ' (' . number_format_i18n((int) $v['bytes']) . ' bytes)';
+                $parts[] = $label;
+            }
+            if (!empty($j['purged'])) $parts[] = 'page cache cleared';
+        }
+        $s = $parts ? 'Settings updated: ' . implode(', ', $parts) . '.' : 'Settings checked; nothing changed.';
+        $pretty = is_array($j) ? (string) wp_json_encode($j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : $raw;
+        return [$s, $pretty];
+    }
+    if (strlen($m) > 160) return [substr($m, 0, 140) . '...', $m];
+    return [$m, ''];
 }
 
 function eightai_settings_page() {
@@ -1381,7 +1426,8 @@ function eightai_settings_page() {
             <?php if (empty($logs)): ?>
               <div class="e8-empty">Nothing yet. The first line appears when the dashboard connects.</div>
             <?php else: foreach (array_slice($logs, 0, 12) as $log): ?>
-              <div><time><?php echo esc_html($log['time']); ?></time><span><?php echo esc_html($log['message']); ?></span></div>
+              <?php $line = eightai_log_human((string) ($log['message'] ?? '')); ?>
+              <div><time><?php echo esc_html($log['time']); ?></time><span><?php echo esc_html($line[0]); ?><?php if ($line[1] !== ''): ?><details><summary>Details</summary><pre><?php echo esc_html($line[1]); ?></pre></details><?php endif; ?></span></div>
             <?php endforeach; endif; ?>
           </div>
         </div>
