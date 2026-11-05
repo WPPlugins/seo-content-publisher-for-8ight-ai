@@ -2,13 +2,25 @@
   var d = document, root = d.documentElement;
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // the /blog/ excerpt repeats the title and the byline ahead of the story: set that fragment aside (presentation only)
-  Array.prototype.forEach.call(d.querySelectorAll('body.blog .blogs .post-excerpt > p'), function (p) {
-    var t = p.firstChild; if (!t || t.nodeType !== 3) return;
-    var m = t.nodeValue.match(/^[\s\S]*?\bBy National Homes\s*Published [A-Z][a-z]+ \d{1,2}, \d{4}(?:\s*·\s*Updated [A-Z][a-z]+ \d{1,2}, \d{4})?\s*/);
-    if (!m) return;
-    var s = d.createElement('span'); s.className = 'j-hide'; s.textContent = m[0];
-    t.nodeValue = t.nodeValue.slice(m[0].length); p.insertBefore(s, t);
-  });
+  var strip = function (scope, cut) {
+    Array.prototype.forEach.call(scope.querySelectorAll('.post-excerpt > p'), function (p) {
+      var t = p.firstChild; if (!t || t.nodeType !== 3 || p.getAttribute('data-j')) return;
+      p.setAttribute('data-j', '1');
+      var m = t.nodeValue.match(/^[\s\S]*?\bBy National Homes\s*Published [A-Z][a-z]+ \d{1,2}, \d{4}(?:\s*·\s*Updated [A-Z][a-z]+ \d{1,2}, \d{4})?\s*/);
+      if (m) { var s = d.createElement('span'); s.className = 'j-hide'; s.textContent = m[0]; t.nodeValue = t.nodeValue.slice(m[0].length); p.insertBefore(s, t); }
+      // stories the theme's "Load More" adds arrive with a longer excerpt than the first page: shorten to the same length on screen
+      if (cut && t.nodeValue.length > 240) { var r = d.createElement('span'); r.className = 'j-hide'; r.textContent = t.nodeValue.slice(t.nodeValue.lastIndexOf(' ', 230)); t.nodeValue = t.nodeValue.slice(0, t.nodeValue.lastIndexOf(' ', 230)) + '… '; p.insertBefore(r, t.nextSibling); }
+    });
+  };
+  var list = d.querySelector('body.blog .blogs');
+  if (list) {
+    strip(list, false);
+    if ('MutationObserver' in window) new MutationObserver(function () { strip(list, true); }).observe(list, { childList: true });
+    // the posts page opens with six stories rather than the theme's three, so the index runs beside the whole sidebar:
+    // the theme's own Load More is asked once on arrival (same request, same markup, the button keeps working after)
+    var more = d.getElementById('load-more');
+    if (more && window.jQuery && !more.getAttribute('data-search') && !more.getAttribute('data-slug')) jQuery(function () { setTimeout(function () { jQuery(more).trigger('click'); }, 0); });
+  }
   var wrap = d.querySelector('.ed-skin [data-sb="article-wrap"],.ed-skin [data-8ight="article-wrap"]');
   if (wrap && !reduce) {
     var bar = d.createElement('div'); bar.className = 'j-progress'; bar.setAttribute('aria-hidden', 'true'); d.body.appendChild(bar);
