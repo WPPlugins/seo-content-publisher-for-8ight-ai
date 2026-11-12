@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.11.3
+ * Version: 1.13.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.11.3');
+define('EIGHTAI_VERSION', '1.13.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -32,6 +32,10 @@ require_once EIGHTAI_PLUGIN_DIR . 'includes/blog-index.php';
 require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/nh-magazine.php';
 // 1.10.0 (2026-10-18): article and posts-page descriptions for All in One SEO, off unless /fix-settings sets them.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-descriptions.php';
+// 1.12.0 (2026-11-05): the callback form at the end of our articles, off unless /fix-settings turns it on.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/lead-form-auto.php';
+// 1.13.0 (2026-11-05): the optional site chat, off unless /fix-settings turns it on.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/site-chat.php';
 
 // ============================================================
 //  ACTIVATION / DEACTIVATION
@@ -123,6 +127,12 @@ function eightai_register_routes() {
     register_rest_route(EIGHTAI_API_NAMESPACE, '/lead', [
         'methods'             => 'POST',
         'callback'            => 'eightai_relay_lead',
+        'permission_callback' => '__return_true',
+    ]);
+    // 1.13.0: the optional site chat. Answers only while the chat is on (or in preview, for editors).
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/chat', [
+        'methods'             => 'POST',
+        'callback'            => 'eightai_relay_chat',
         'permission_callback' => '__return_true',
     ]);
 
@@ -1273,7 +1283,7 @@ function eightai_log_human($m) {
             'site_css_global' => 'site styles', 'article_skin' => 'article design', 'blog_index' => 'blog page layout',
             'related_style' => 'related reading style', 'preferred_source' => 'Google preferred source button',
             'seo_descriptions' => 'search descriptions', 'audio_host' => 'narration host', 'blog_public' => 'search engine visibility',
-            'related_titles' => 'related titles', 'flush_sitemap' => 'sitemap',
+            'related_titles' => 'related titles', 'flush_sitemap' => 'sitemap', 'lead_form_auto' => 'article callback form', 'site_chat' => 'site chat',
         ];
         $parts = [];
         if (is_array($j)) {
@@ -1566,7 +1576,7 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version', 'lead_form_auto', 'site_chat'],
         // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
         'audio_host'     => eightai_audio_host_option(),
         // 1.8.0: the article skin (mode, preset, approval), or null when it was never set.
@@ -1585,6 +1595,10 @@ function eightai_health() {
         'blog_index_presets' => array_keys(eightai_bi_presets()),
         // 1.10.0: descriptions printed through All in One SEO, or null.
         'seo_descriptions' => eightai_seod_public_state(),
+        // 1.12.0: the callback form at the end of our articles (mode, texts, routing key), or null.
+        'lead_form_auto' => eightai_lfa_public_state(),
+        // 1.13.0: the optional site chat (mode, active, has_token, name), or null. Never the token.
+        'site_chat'      => eightai_sc_public_state(),
     ]);
 }
 
@@ -1705,6 +1719,24 @@ function eightai_fix_settings(WP_REST_Request $request) {
         $applied['seo_descriptions'] = $saved;
         $applied['purged'] = eightai_purge_page_cache();
     }
+    /* The callback form at the end of our articles (1.12.0): {mode: off|preview|on, heading, note,
+       phone, services, key, accent, agency, approved_at}. null or "off" turns it off; a field left
+       out keeps its value. Purges the page cache so every article shows the change at once. */
+    if (array_key_exists('lead_form_auto', $params)) {
+        $saved = eightai_lfa_save($params['lead_form_auto']);
+        if (is_wp_error($saved)) return $saved;
+        $applied['lead_form_auto'] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
+    /* The site chat (1.13.0): {mode: off|preview|on, bot_token, name, greeting, brand_color, avatar_url,
+       phone, services, lead_key, consent_text, agency, approved_at}. null or "off" turns it off; a field
+       left out keeps its value. Purges the page cache so every page shows the change at once. */
+    if (array_key_exists('site_chat', $params)) {
+        $saved = eightai_sc_save($params['site_chat']);
+        if (is_wp_error($saved)) return $saved;
+        $applied['site_chat'] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
     if (!empty($params['flush_sitemap'])) {
         eightai_flush_sitemap_cache();
         $applied['flush_sitemap'] = true;
@@ -1727,6 +1759,8 @@ function eightai_fix_settings(WP_REST_Request $request) {
         'related_titles'  => get_option('eightai_related_titles') !== 'off',
         'blog_index'      => eightai_bi_public_state(),
         'seo_descriptions'=> eightai_seod_public_state(),
+        'lead_form_auto'  => eightai_lfa_public_state(),
+        'site_chat'       => eightai_sc_public_state(),
     ];
     eightai_log('fix-settings applied: ' . wp_json_encode($applied));
     return rest_ensure_response(['success' => true, 'applied' => $applied]);
@@ -1984,7 +2018,7 @@ function eightai_page_beacon() {
 //  passed on so bot filtering and the daily unique count still work.
 // ============================================================
 function eightai_edge_url($fn) {
-    $allowed = ['page-beacon', 'track-pageview', 'lead-capture'];
+    $allowed = ['page-beacon', 'track-pageview', 'lead-capture', 'customer-chat'];
     if (!in_array($fn, $allowed, true)) return '';
     return 'https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/' . $fn;
 }

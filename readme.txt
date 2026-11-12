@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.11.3
+Stable tag: 1.13.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -22,7 +22,15 @@ SEO Content Publisher for 8ight.ai publishes daily SEO-optimized articles direct
 
 Google preferred sources button (off by default). When the platform turns it on for a site that Google lists in its source preferences tool, single posts load Google's script https://news.google.com/swg/js/v1/publisher.js, which draws Google's "Add to preferred sources" button. A reader who clicks it goes to Google to add the site as a preferred source in Google Search. The script is loaded from Google and is subject to Google's Terms of Service (https://policies.google.com/terms) and Privacy Policy (https://policies.google.com/privacy). Nothing about the site's visitors is sent by this plugin. While the setting is off (the default), the script is not loaded.
 
+Callback form (the [8ight_lead_form] shortcode, and the optional form at the end of articles, off by default). When a visitor sends the form, the name, phone number, optional message, chosen service and the page address are sent from the site's own address (/wp-json/8ight-ai/v1/lead) to the 8ight.ai platform (https://8ight.ai), which passes the enquiry to the business that owns the site. The visitor's browser details and IP address travel with it for spam filtering. Nothing is sent until the visitor presses the button. Terms: https://8ight.ai/terms/ Privacy policy: https://8ight.ai/privacy/
+
+Site chat (optional, off by default). When the site owner turns the chat on, a small chat bubble appears on the site. The plugin's own script and stylesheet are part of the plugin and load from this site; no code is loaded from another address. Nothing is sent until a visitor types a message and presses Send: the message and the earlier messages of that chat, a random chat session code kept in the visitor's browser tab (sessionStorage) and the page address are sent from the site's own address (/wp-json/8ight-ai/v1/chat) to the 8ight.ai chat service (https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/customer-chat), which writes the reply with an AI model and keeps the conversation for the business that owns the site. The visitor's browser details and IP address travel with it for spam filtering. If the visitor then fills in the callback form inside the chat, the name, phone number, chosen service, the consent box and its wording, and the last part of the chat are sent the same way as the callback form above. Terms of service: https://8ight.ai/terms/ Privacy policy: https://8ight.ai/privacy/
+
 == Changelog ==
+
+= 1.13.0 =
+* Optional site chat (off by default). When the platform turns it on for a site, a round chat bubble appears at the bottom corner of the site's pages. Visitors can ask the business's assistant questions, and a button inside the chat opens a short callback form (name, phone, a service, an unticked consent box). The chat and the form go through the site's own address; the visitor's browser never contacts the platform directly. The script and stylesheet ship inside the plugin. A preview mode shows it to signed-in editors only. Nothing changes on sites where it is off.
+* Optional callback form at the end of the articles this plugin published (off by default). When the platform turns it on for a site, each of those articles ends with the plugin's existing callback form (name, phone, an optional message), drawn while the page is shown: the stored article is not changed. A preview mode shows it to signed-in editors only. Pages, the site owner's own posts, feeds and the REST API are unchanged, and nothing changes on sites where it is off.
 
 = 1.11.3 =
 * Optional journal layout: the posts page opens with six stories instead of three, using the theme's own "Load More", and stories added by "Load More" get the same short excerpt as the first ones. No change on sites without the journal layout.
