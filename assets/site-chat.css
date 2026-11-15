@@ -1,4 +1,4 @@
-/* Site chat, plugin 1.13.0 (2026-11-05, Nadav). Every selector starts with .e8sc-root, so nothing here
+/* Site chat, plugin 1.13.0 (2026-11-05, Nadav); the corner figure block at the end is 1.13.1 (2026-11-12) and applies only under .e8sc-has-fig. Every selector starts with .e8sc-root, so nothing here
    reaches the theme and a theme's button/input rules (one class or element deep) lose to these.
    Logical properties throughout: the same file serves left-to-right and right-to-left sites. */
 .e8sc-root{--e8sc-brand:#1f2328;--e8sc-ink:#fff;--e8sc-lift:0px;--e8sc-text:#1f2328;--e8sc-dim:#575b61;--e8sc-line:#8a867f;--e8sc-soft:#f1efeb;
@@ -89,4 +89,30 @@
   .e8sc-root .e8sc-bubble:hover{transform:none}
   .e8sc-root .e8sc-hint{transform:none}
   .e8sc-root .e8sc-dot{animation:none;opacity:.8}
+}
+
+/* ---- the optional corner figure (1.13.1, 2026-11-12) ----
+   Only under .e8sc-has-fig, which the script adds when a figure is configured. No filter anywhere on the video or
+   canvas: WebKit paints a filtered alpha video over a white box. The floor shadow is a gradient under the feet. */
+.e8sc-root.e8sc-has-fig{--e8sc-fwd:150px;--e8sc-fwm:100px;--e8sc-fw:var(--e8sc-fwd);--e8sc-ratio:1.5;--e8sc-fh:calc(var(--e8sc-fw) * var(--e8sc-ratio))}
+.e8sc-root.e8sc-has-fig .e8sc-bubble{width:var(--e8sc-fw);height:var(--e8sc-fh);inset-inline-end:14px;bottom:calc(var(--e8sc-lift) + env(safe-area-inset-bottom,0px));border-radius:0;background:none;box-shadow:none;overflow:visible;display:block;transition:transform .2s ease}
+.e8sc-root.e8sc-has-fig .e8sc-bubble:hover{transform:translateY(-3px)}
+.e8sc-root.e8sc-has-fig .e8sc-bubble::after{content:"";position:absolute;inset-inline:12%;bottom:1%;height:7%;border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.28),rgba(0,0,0,0) 70%);z-index:-1;pointer-events:none}
+.e8sc-root.e8sc-has-fig .e8sc-fig-img,.e8sc-root.e8sc-has-fig .e8sc-fig-cv,.e8sc-root.e8sc-has-fig .e8sc-fig-v:not(.e8sc-fig-hid){position:absolute;inset:0;width:100%;height:100%;max-width:none;object-fit:contain;display:block;background:none;border:0;margin:0;padding:0;pointer-events:none;-webkit-user-drag:none;-webkit-touch-callout:none}
+.e8sc-root.e8sc-has-fig .e8sc-fig-cv,.e8sc-root.e8sc-has-fig .e8sc-fig-v:not(.e8sc-fig-hid){visibility:hidden}
+.e8sc-root.e8sc-has-fig.e8sc-fig-live .e8sc-fig-cv,.e8sc-root.e8sc-has-fig.e8sc-fig-live .e8sc-fig-v:not(.e8sc-fig-hid){visibility:visible}
+.e8sc-root.e8sc-has-fig.e8sc-fig-live .e8sc-fig-img{visibility:hidden}
+.e8sc-root.e8sc-has-fig .e8sc-fig-hid{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none;inset-inline-start:0;inset-block-start:0}
+.e8sc-root.e8sc-has-fig .e8sc-hint{bottom:calc(var(--e8sc-fh) * .88 + 8px + var(--e8sc-lift) + env(safe-area-inset-bottom,0px));inset-inline-end:calc(14px + var(--e8sc-fw) * .7);border-radius:14px 14px 4px 14px}
+.e8sc-root.e8sc-has-fig[dir=rtl] .e8sc-hint{border-radius:14px 14px 14px 4px}
+@media (min-width:641px){.e8sc-root.e8sc-has-fig .e8sc-panel{inset-inline-end:calc(14px + var(--e8sc-fw) + 14px);bottom:calc(18px + var(--e8sc-lift) + env(safe-area-inset-bottom,0px))}}
+.e8sc-root.e8sc-has-fig .e8sc-head-av{overflow:hidden;background:#fff}
+.e8sc-root .e8sc-head-img{display:block;width:100%;height:100%;max-width:none;object-fit:cover}
+@media (max-width:640px){
+  .e8sc-root.e8sc-has-fig{--e8sc-fw:var(--e8sc-fwm)}
+  .e8sc-root.e8sc-has-fig .e8sc-bubble{inset-inline-end:6px}
+  .e8sc-root.e8sc-has-fig .e8sc-hint{inset-inline-end:calc(6px + var(--e8sc-fw) * .7);max-width:min(240px,calc(100vw - 6px - var(--e8sc-fw) * .7 - 12px))}
+}
+@media (prefers-reduced-motion:reduce){
+  .e8sc-root.e8sc-has-fig .e8sc-bubble:hover{transform:none}
 }

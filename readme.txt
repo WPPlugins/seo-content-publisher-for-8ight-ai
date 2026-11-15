@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.13.0
+Stable tag: 1.13.1
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -26,7 +26,12 @@ Callback form (the [8ight_lead_form] shortcode, and the optional form at the end
 
 Site chat (optional, off by default). When the site owner turns the chat on, a small chat bubble appears on the site. The plugin's own script and stylesheet are part of the plugin and load from this site; no code is loaded from another address. Nothing is sent until a visitor types a message and presses Send: the message and the earlier messages of that chat, a random chat session code kept in the visitor's browser tab (sessionStorage) and the page address are sent from the site's own address (/wp-json/8ight-ai/v1/chat) to the 8ight.ai chat service (https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/customer-chat), which writes the reply with an AI model and keeps the conversation for the business that owns the site. The visitor's browser details and IP address travel with it for spam filtering. If the visitor then fills in the callback form inside the chat, the name, phone number, chosen service, the consent box and its wording, and the last part of the chat are sent the same way as the callback form above. Terms of service: https://8ight.ai/terms/ Privacy policy: https://8ight.ai/privacy/
 
+Site chat animated figure (optional, off by default, part of the site chat above). The site owner may choose a small animated character for the chat corner instead of the round bubble. It is made of media files only (a still image, an optional face image for the chat header, and short silent video clips: webp, png, mp4 or webm, up to 6 MB each and 20 MB in all). When the owner turns the figure on, the plugin downloads each file once from the address the owner gave and copies it into this site's own media library; after that the chat only uses the copies on this site, and nothing is loaded from any other address when a page is viewed. Only https addresses are accepted. The files are removed from the media library again when the figure is replaced or turned off. No code is ever loaded from those files: the script that plays and draws the clips is part of this plugin and loads from this site. The clips load after the page has finished loading, and not at all when the visitor's device asks for reduced motion.
+
 == Changelog ==
+
+= 1.13.1 =
+* Site chat: an optional animated corner figure. When the platform sets a figure for a site, the chat's round bubble becomes a small character standing in the corner (a still image first, then short silent clips: idle, a wave when the greeting appears, thinking while a reply is on its way, and a celebration after a callback request is sent). Chrome and Firefox play a transparent webm; Safari, iPhone and iPad play a stacked H.264 clip painted into a transparent canvas, so no white box appears. The clips load only after the page has finished loading, and visitors who ask for reduced motion see the still image. Nothing changes on sites without a figure.
 
 = 1.13.0 =
 * Optional site chat (off by default). When the platform turns it on for a site, a round chat bubble appears at the bottom corner of the site's pages. Visitors can ask the business's assistant questions, and a button inside the chat opens a short callback form (name, phone, a service, an unticked consent box). The chat and the form go through the site's own address; the visitor's browser never contacts the platform directly. The script and stylesheet ship inside the plugin. A preview mode shows it to signed-in editors only. Nothing changes on sites where it is off.

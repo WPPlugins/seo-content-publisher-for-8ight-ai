@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.13.0
+ * Version: 1.13.1
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.13.0');
+define('EIGHTAI_VERSION', '1.13.1');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -35,6 +35,7 @@ require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-descriptions.php';
 // 1.12.0 (2026-11-05): the callback form at the end of our articles, off unless /fix-settings turns it on.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/lead-form-auto.php';
 // 1.13.0 (2026-11-05): the optional site chat, off unless /fix-settings turns it on.
+// 1.13.1 (2026-11-12): the site chat may take an optional animated corner figure (site_chat.figure).
 require_once EIGHTAI_PLUGIN_DIR . 'includes/site-chat.php';
 
 // ============================================================
@@ -1729,7 +1730,8 @@ function eightai_fix_settings(WP_REST_Request $request) {
         $applied['purged'] = eightai_purge_page_cache();
     }
     /* The site chat (1.13.0): {mode: off|preview|on, bot_token, name, greeting, brand_color, avatar_url,
-       phone, services, lead_key, consent_text, agency, approved_at}. null or "off" turns it off; a field
+       phone, services, lead_key, consent_text, agency, approved_at, figure (1.13.1: {poster, avatar,
+       width_desktop, width_mobile, clips{idle,wave,think,celebrate:{webm,stacked}}}, null removes it)}. null or "off" turns it off; a field
        left out keeps its value. Purges the page cache so every page shows the change at once. */
     if (array_key_exists('site_chat', $params)) {
         $saved = eightai_sc_save($params['site_chat']);

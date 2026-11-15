@@ -1,5 +1,5 @@
 /*
- * Site chat for "SEO Content Publisher for 8ight.ai" (1.13.0, 2026-11-05, Nadav).
+ * Site chat for "SEO Content Publisher for 8ight.ai" (1.13.0, 2026-11-05, Nadav; optional corner figure 1.13.1, 2026-11-12).
  * Reads window.e8scConfig (set by the plugin). Talks ONLY to this site: the chat goes to cfg.chat and
  * the callback form to cfg.lead; the site passes both on. Every class and id starts with e8sc-.
  * Replies are drawn with textContent, never as HTML.
@@ -64,14 +64,24 @@
     var bubble = el('button', 'e8sc-bubble'); bubble.type = 'button'; bubble.id = 'e8sc-bubble';
     bubble.setAttribute('aria-label', 'Chat with ' + name);
     bubble.setAttribute('aria-expanded', 'false'); bubble.setAttribute('aria-controls', 'e8sc-panel');
-    if (cfg.avatar) {
+    if (cfg.figure && cfg.figure.poster) {
+      // the figure draws itself below; no round avatar or letter
+    } else if (cfg.avatar) {
       var av = el('img', 'e8sc-bubble-img'); av.alt = ''; av.decoding = 'async'; av.src = cfg.avatar;
       av.addEventListener('error', function () { av.remove(); bubble.appendChild(el('span', 'e8sc-bubble-letter', initial)); });
       bubble.appendChild(av);
     } else {
       bubble.appendChild(el('span', 'e8sc-bubble-letter', initial));
     }
-    bubble.appendChild(el('span', 'e8sc-bubble-dot'));
+    var fig = null;
+    if (cfg.figure && cfg.figure.poster) {
+      // 1.13.1: the optional animated corner figure replaces the round bubble.
+      bubble.textContent = '';
+      bubble.className = 'e8sc-bubble e8sc-fig';
+      bubble.setAttribute('aria-label', 'Open chat with ' + name);
+    } else {
+      bubble.appendChild(el('span', 'e8sc-bubble-dot'));
+    }
 
     var hint = el('div', 'e8sc-hint'); hint.id = 'e8sc-hint'; hint.hidden = true;
     var hintText = el('button', 'e8sc-hint-text', cfg.greeting || ''); hintText.type = 'button';
@@ -82,6 +92,12 @@
     panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', 'Chat with ' + name); panel.tabIndex = -1;
     var head = el('div', 'e8sc-head');
     var headAv = el('span', 'e8sc-head-av', initial);
+    if (cfg.figure && cfg.figure.avatar) {
+      // 1.13.1: the figure's face in the header; if it fails to load the letter comes back
+      var hi = el('img', 'e8sc-head-img'); hi.alt = ''; hi.decoding = 'async'; hi.src = cfg.figure.avatar;
+      hi.addEventListener('error', function () { hi.remove(); headAv.textContent = initial; });
+      headAv.textContent = ''; headAv.appendChild(hi);
+    }
     var headName = el('div', 'e8sc-head-name', name);
     var closeBtn = el('button', 'e8sc-close', '×'); closeBtn.type = 'button'; closeBtn.setAttribute('aria-label', 'Close chat');
     head.appendChild(headAv); head.appendChild(headName); head.appendChild(closeBtn);
@@ -95,6 +111,7 @@
 
     root.appendChild(hint); root.appendChild(bubble); root.appendChild(panel);
     doc.body.appendChild(root);
+    if (bubble.className.indexOf('e8sc-fig') > -1) { root.classList.add('e8sc-has-fig'); fig = makeFigure(); }
 
     // ---------- messages ----------
     function scrollDown() { list.scrollTop = list.scrollHeight; }
@@ -119,8 +136,9 @@
     }
     function typing(on) {
       var t = doc.getElementById('e8sc-typing');
-      if (!on) { if (t) t.remove(); return; }
+      if (!on) { if (t) t.remove(); if (fig) fig.done('think'); return; }
       if (t) return;
+      if (fig) fig.play('think');
       t = el('div', 'e8sc-row e8sc-bot'); t.id = 'e8sc-typing';
       var d = el('div', 'e8sc-msg e8sc-dots'); d.setAttribute('role', 'status'); d.setAttribute('aria-label', name + ' is typing');
       for (var i = 0; i < 3; i++) d.appendChild(el('i', 'e8sc-dot'));
@@ -237,6 +255,7 @@
           .then(function (j) {
             if (j && j.ok) {
               leadSent = true; row.remove(); formEl = null; foot.hidden = false;
+              if (fig) fig.play('celebrate');
               var first = nm.split(/\s+/)[0];
               var t = addMsg('bot', 'Thank you, ' + first + '. We have your number and will call you back.');
               if (cfg.phone) addActions(t, { call: true }, null, 'Or call ' + cfg.phone);
@@ -251,6 +270,142 @@
     }
     function focusFirst(f) { var i = f.querySelector('input,select'); if (i) i.focus(); }
 
+    // ---------- the optional animated corner figure (1.13.1) ----------
+    // Clips: a webm with alpha (Chrome, Firefox) or a stacked H.264 mp4 (Safari, iOS and every WebKit): colour in the
+    // top half, transparency as grey in the bottom half. WebKit shows a white box for HEVC-alpha and VP9-alpha video,
+    // so the stacked clip plays in a hidden 2px video and every frame is painted into a transparent canvas.
+    // The poster is always underneath and stays when there is no frame in 4 s, a clip fails, or motion is reduced.
+    function makeFigure() {
+      var F = cfg.figure, clips = F.clips || {};
+      var wd = Math.max(100, Math.min(220, +F.wd || 150)), wm = Math.max(70, Math.min(140, +F.wm || 100));
+      root.style.setProperty('--e8sc-fwd', wd + 'px'); root.style.setProperty('--e8sc-fwm', wm + 'px');
+      root.style.setProperty('--e8sc-ratio', '1.5');
+      var pic = el('img', 'e8sc-fig-img'); pic.alt = ''; pic.decoding = 'async'; pic.draggable = false;
+      pic.setAttribute('fetchpriority', 'low');
+      pic.addEventListener('load', function () {
+        if (pic.naturalWidth > 0 && pic.naturalHeight > 0) root.style.setProperty('--e8sc-ratio', String(Math.round(pic.naturalHeight / pic.naturalWidth * 1000) / 1000));
+      });
+      pic.src = F.poster;
+      bubble.appendChild(pic);
+
+      var ua = navigator.userAgent || '';
+      var wk = /iPhone|iPad|iPod/.test(ua) || (/Safari/.test(ua) && !/Chrome|Chromium|Edg|OPR|Android|Firefox/.test(ua)) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+      var kind = wk ? 'stacked' : (hasKind('webm') ? 'webm' : (hasKind('stacked') ? 'stacked' : ''));
+      function hasKind(k) { for (var n in clips) if (clips[n] && clips[n][k]) return true; return false; }
+      var rmMQ = window.matchMedia ? window.matchMedia('(prefers-reduced-motion:reduce)') : { matches: false };
+      var api = { play: function () {}, done: function () {}, sheet: function () {} };
+      if (!kind) return api;                                  // no clip for this browser: the poster stands
+
+      var vid = null, cv = null, cx = null, wc = null, wx = null, out = null, W = 0, H = 0;
+      var ready = false, live = false, dead = false, current = '', want = '', hovered = 0, paused = false, painting = false, lastT = -1, lastS = '';
+      var gotTimer = 0, started = false, queue = '';
+      var loopy = { idle: 1, think: 1 };
+
+      function fail() {       // no frame in time, a canvas error, or a failed clip: the poster stays, nothing more is fetched
+        if (dead) return; dead = true; live = false;
+        root.classList.remove('e8sc-fig-live');
+        try { if (vid) { vid.pause(); vid.removeAttribute('src'); vid.load(); } } catch (e) {}
+      }
+      function goLive() {
+        if (live || dead) return; live = true; clearTimeout(gotTimer);
+        root.classList.add('e8sc-fig-live');
+      }
+      function paint() {
+        if (!painting) return;
+        if (dead || paused || doc.hidden) { painting = false; return; }
+        if (vid.readyState >= 2 && vid.videoWidth > 0 && (vid.currentTime !== lastT || vid.currentSrc !== lastS)) {
+          lastT = vid.currentTime; lastS = vid.currentSrc;
+          try {
+            var w = vid.videoWidth, h2 = vid.videoHeight, h = h2 >> 1;
+            if (w !== W || h !== H) {
+              W = w; H = h; cv.width = W; cv.height = H; wc.width = W; wc.height = h2;
+              out = cx.createImageData(W, H);
+            }
+            wx.drawImage(vid, 0, 0, W, h2);
+            var a = wx.getImageData(0, 0, W, h2).data, o = out.data, n = W * H * 4;
+            for (var i = 0; i < n; i += 4) {
+              o[i] = a[i]; o[i + 1] = a[i + 1]; o[i + 2] = a[i + 2];
+              var al = a[n + i + 1]; o[i + 3] = al < 10 ? 0 : al > 245 ? 255 : al;
+            }
+            cx.putImageData(out, 0, 0);
+            goLive();
+          } catch (e) { fail(); return; }
+        }
+        if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback(paint); else requestAnimationFrame(paint);
+      }
+      function startPaint() { if (kind === 'stacked' && !painting && !dead) { painting = true; paint(); } }
+
+      function build() {
+        started = true;
+        vid = doc.createElement('video');
+        vid.className = 'e8sc-fig-v'; vid.muted = true; vid.defaultMuted = true; vid.setAttribute('muted', '');
+        vid.playsInline = true; vid.setAttribute('playsinline', ''); vid.setAttribute('webkit-playsinline', '');
+        vid.preload = 'none'; vid.setAttribute('aria-hidden', 'true'); vid.tabIndex = -1; vid.disablePictureInPicture = true;
+        vid.setAttribute('disableremoteplayback', '');
+        if (kind === 'stacked') {
+          cv = doc.createElement('canvas'); cv.className = 'e8sc-fig-cv'; cv.width = 2; cv.height = 2; cv.setAttribute('aria-hidden', 'true');
+          cx = cv.getContext('2d'); wc = doc.createElement('canvas'); wx = wc.getContext('2d', { willReadFrequently: true });
+          if (!cx || !wx) { fail(); return; }
+          bubble.appendChild(cv);
+          vid.classList.add('e8sc-fig-hid');
+          vid.crossOrigin = 'anonymous';   // frames are read back into a canvas; the media is the site's own copy (imported on save), so this is same-origin
+        }
+        bubble.appendChild(vid);
+        vid.addEventListener('playing', function () { if (kind === 'webm') goLive(); else startPaint(); });
+        vid.addEventListener('ended', function () { if (!loopy[current]) show('idle'); });
+        vid.addEventListener('error', function () {
+          if (current === 'idle' || !clips.idle || !clips.idle[kind]) fail(); else { clips[current] = null; show('idle'); }
+        });
+        ready = true;
+      }
+      function src(name) { return clips[name] && clips[name][kind]; }
+      function show(name) {
+        if (!ready || dead || rmMQ.matches) return;
+        if (!src(name)) { if (name === 'idle' || !src('idle')) return; name = 'idle'; }
+        if (current === name && loopy[name] && !vid.paused) return;
+        current = name; vid.loop = !!loopy[name];
+        if (vid.getAttribute('data-n') !== name) { vid.setAttribute('data-n', name); vid.src = src(name); }
+        else { try { vid.currentTime = 0; } catch (e) {} }
+        vid.playbackRate = 1;
+        if (!gotTimer && !live) gotTimer = setTimeout(function () { if (!live) fail(); }, 4000);
+        var p = vid.play(); if (p && p.catch) p.catch(function () {});
+        startPaint();
+      }
+      function resume() { if (paused || dead || !ready) return; if (!live || vid.paused) show(want === 'think' ? 'think' : (current || 'idle')); }
+
+      api.play = function (name) {
+        if (name === 'think') want = 'think';
+        if (!started) { queue = name; return; }
+        show(name);
+      };
+      api.done = function (name) { if (want === name) want = ''; if (current === name) show('idle'); };
+      api.sheet = function (hidden) {
+        if (!ready) { paused = hidden; return; }
+        if (hidden) { paused = true; try { vid.pause(); } catch (e) {} } else if (paused) { paused = false; resume(); }
+      };
+
+      bubble.addEventListener('mouseenter', function () {
+        var now = Date.now(); if (now - hovered < 6000) return; hovered = now;
+        if (ready && current === 'idle' && !want) show('wave');
+      });
+      doc.addEventListener('visibilitychange', function () {
+        if (!ready || dead) return;
+        if (doc.hidden) { try { vid.pause(); } catch (e) {} } else if (!paused) resume();
+      });
+
+      // Lazy: nothing is fetched until the page's load event has passed, so the figure never competes with the page.
+      function go() {
+        if (rmMQ.matches) return;                        // reduced motion: the poster only, no clip is ever fetched
+        build();
+        if (paused) return;
+        var q = queue; queue = '';     // a clip asked for before the page finished loading plays first
+        show(q || 'idle');
+      }
+      var kick = function () { setTimeout(go, 300); };
+      if (doc.readyState === 'complete') kick(); else window.addEventListener('load', kick, { once: true });
+      return api;
+    }
+
     // ---------- open, close, greeting ----------
     function hideHint(remember) {
       hint.hidden = true; hint.classList.remove('e8sc-in');
@@ -261,6 +416,7 @@
       panel.hidden = !v;
       root.classList.toggle('e8sc-open', v);
       bubble.setAttribute('aria-expanded', v ? 'true' : 'false');
+      if (fig) fig.sheet(v && phoneMQ.matches);   // phones: the figure is hidden under the sheet, so it stops
       if (v) {
         hideHint(true);
         if (!list.childNodes.length) {
@@ -288,6 +444,7 @@
       setTimeout(function () {
         if (isOpen || store('get', 'e8sc_hint') === '1') return;
         hint.hidden = false;
+        if (fig) fig.play('wave');
         // one frame later so the entrance can animate (the stylesheet turns it off for reduced motion)
         requestAnimationFrame(function () { hint.classList.add('e8sc-in'); });
         store('set', 'e8sc_hint', '1');
