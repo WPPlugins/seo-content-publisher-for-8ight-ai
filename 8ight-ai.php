@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.15.1
+ * Version: 1.15.2
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.15.1');
+define('EIGHTAI_VERSION', '1.15.2');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -181,6 +181,12 @@ function eightai_register_routes() {
     ]);
 
     // Get post by slug
+    // 1.15.2: move a post this platform published to a new address (the old one 301s to it).
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/rename', [
+        'methods'             => 'POST',
+        'callback'            => 'eightai_rename_post',
+        'permission_callback' => 'eightai_auth',
+    ]);
     register_rest_route(EIGHTAI_API_NAMESPACE, '/post/(?P<slug>[a-z0-9\-]+)', [
         'methods'             => 'GET',
         'callback'            => 'eightai_get_post',
@@ -2664,4 +2670,41 @@ function eightai_rest_indexnow(WP_REST_Request $request) {
     $res = eightai_indexnow_submit($urls, $days ? 'platform sweep ' . $days . 'd' : 'platform list');
     $res['key_url'] = 'https://' . eightai_indexnow_host() . '/' . eightai_indexnow_key() . '.txt';
     return rest_ensure_response($res);
+}
+
+/**
+ * 1.15.2 (2026-11-19): POST /rename {old_slug, new_slug, dry_run?}
+ * Moves a published post to a new address when its address no longer matches its topic.
+ * Only the address changes: title, content, dates and categories stay as they are. WordPress keeps the
+ * old address in _wp_old_slug and answers it with a 301 to the new one (wp_old_slug_redirect), so no
+ * link or search result breaks. Refused when the new address is already used by another post or page.
+ */
+function eightai_rename_post(WP_REST_Request $request) {
+    $old = sanitize_title((string) $request->get_param('old_slug'));
+    $new = sanitize_title((string) $request->get_param('new_slug'));
+    $dry = (bool) $request->get_param('dry_run');
+    if ($old === '' || $new === '' || $old === $new || strlen($new) > 190) {
+        return new WP_Error('bad_request', 'old_slug and new_slug are required and must differ.', ['status' => 400]);
+    }
+    $post = get_page_by_path($old, OBJECT, 'post');
+    if (!$post || $post->post_status !== 'publish') {
+        return new WP_Error('not_found', 'No published post at this address.', ['status' => 404]);
+    }
+    if (get_page_by_path($new, OBJECT, ['post', 'page'])) {
+        return new WP_Error('taken', 'Another post or page already uses the new address.', ['status' => 409]);
+    }
+    if ($dry) {
+        return rest_ensure_response(['success' => true, 'dry_run' => true, 'post_id' => $post->ID, 'from' => get_permalink($post)]);
+    }
+    $modified     = $post->post_modified;
+    $modified_gmt = $post->post_modified_gmt;
+    $r = wp_update_post(['ID' => $post->ID, 'post_name' => $new], true);
+    if (is_wp_error($r)) return $r;
+    // An address change is not a content change: keep "last updated" as it was.
+    global $wpdb;
+    $wpdb->update($wpdb->posts, ['post_modified' => $modified, 'post_modified_gmt' => $modified_gmt], ['ID' => $post->ID]);
+    clean_post_cache($post->ID);
+    $fresh = get_post($post->ID);
+    if (function_exists('eightai_log')) eightai_log('rename: ' . $old . ' -> ' . $fresh->post_name);
+    return rest_ensure_response(['success' => true, 'post_id' => $post->ID, 'slug' => $fresh->post_name, 'url' => get_permalink($post->ID), 'old_url' => home_url('/' . $old . '/')]);
 }
