@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.13.1
+ * Version: 1.15.0
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,10 +12,24 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.13.1');
+define('EIGHTAI_VERSION', '1.15.0');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
+// 1.14.0 (2026-11-17): the public relays (beacon, view count, lead form, chat) are also served under a neutral
+// namespace. On a site in neutral mode (an agency's client: white label) every URL, id and class this plugin prints
+// into a visitor's page uses neutral names, so the page source never names the platform.
+define('EIGHTAI_NEUTRAL_NS', 'site-relay/v1');
+
+/** 1.14.0: neutral mode. Set by the platform through /fix-settings {neutral_output:true}; off by default. */
+function eightai_neutral() {
+    return (string) get_option('eightai_neutral_output', '0') === '1';
+}
+
+/** 1.14.0: the namespace for URLs printed into visitors' pages. */
+function eightai_public_ns() {
+    return eightai_neutral() ? EIGHTAI_NEUTRAL_NS : EIGHTAI_API_NAMESPACE;
+}
 
 // 1.8.0 (2026-10-09): the article skin, off unless /fix-settings turns it on for a site.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/article-skin.php';
@@ -32,10 +46,17 @@ require_once EIGHTAI_PLUGIN_DIR . 'includes/blog-index.php';
 require_once EIGHTAI_PLUGIN_DIR . 'includes/skins/nh-magazine.php';
 // 1.10.0 (2026-10-18): article and posts-page descriptions for All in One SEO, off unless /fix-settings sets them.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-descriptions.php';
+// 1.15.0 (2026-11-19): search titles, descriptions and noindex per page, by post (All in One SEO sites).
+require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-pages.php';
+// 1.15.0 (2026-11-19): search titles, descriptions, noindex and one JSON-LD block per address (any SEO plugin, archives too).
+require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-meta.php';
+// 1.15.0 (2026-11-19): crawler visit counts, /bot-check, /audit and related links after the content.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/geo-tools.php';
 // 1.12.0 (2026-11-05): the callback form at the end of our articles, off unless /fix-settings turns it on.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/lead-form-auto.php';
 // 1.13.0 (2026-11-05): the optional site chat, off unless /fix-settings turns it on.
 // 1.13.1 (2026-11-12): the site chat may take an optional animated corner figure (site_chat.figure).
+// 1.13.2 (2026-11-17): ready-made questions under the greeting (site_chat.quick_replies) and https addresses in replies become links.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/site-chat.php';
 
 // ============================================================
@@ -91,7 +112,7 @@ function eightai_cors_allowed_origins() {
 function eightai_cors_headers($served, $result = null, $request = null, $server = null) {
     if (!($request instanceof WP_REST_Request)) return $served;
     $route = (string) $request->get_route();
-    if (strpos($route, '/' . EIGHTAI_API_NAMESPACE . '/') !== 0) return $served;
+    if (strpos($route, '/' . EIGHTAI_API_NAMESPACE . '/') !== 0 && strpos($route, '/' . EIGHTAI_NEUTRAL_NS . '/') !== 0) return $served;
     // WordPress core (rest_send_cors_headers, priority 10) has already answered with
     // the caller's origin and credentials allowed; on this plugin's routes that is
     // narrowed to the exact list, and credentials are never allowed.
@@ -136,6 +157,12 @@ function eightai_register_routes() {
         'callback'            => 'eightai_relay_chat',
         'permission_callback' => '__return_true',
     ]);
+    // 1.14.0: the same four public relays under the neutral namespace (same callbacks, same rules). Always
+    // registered, so a page cached before neutral mode was switched on keeps working either way.
+    foreach ([['/b', 'POST', 'eightai_relay_page_beacon'], ['/v', 'GET', 'eightai_relay_article_view'],
+              ['/lead', 'POST', 'eightai_relay_lead'], ['/chat', 'POST', 'eightai_relay_chat']] as $r) {
+        register_rest_route(EIGHTAI_NEUTRAL_NS, $r[0], ['methods' => $r[1], 'callback' => $r[2], 'permission_callback' => '__return_true']);
+    }
 
     // Ping — test connectivity
     register_rest_route(EIGHTAI_API_NAMESPACE, '/ping', [
@@ -198,6 +225,13 @@ function eightai_register_routes() {
     // Fix settings — the small set of remote repairs the platform may need:
     // blog_public (a site was silently noindexed by this exact switch) and a
     // sitemap cache flush. Auth'd like everything else.
+    // 1.15.0: read-only checks for the platform.
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/bot-check', [
+        'methods' => 'GET', 'callback' => 'eightai_geo_bot_check', 'permission_callback' => 'eightai_auth',
+    ]);
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/audit', [
+        'methods' => 'GET', 'callback' => 'eightai_geo_audit', 'permission_callback' => 'eightai_auth',
+    ]);
     register_rest_route(EIGHTAI_API_NAMESPACE, '/fix-settings', [
         'methods'             => 'POST',
         'callback'            => 'eightai_fix_settings',
@@ -1283,7 +1317,7 @@ function eightai_log_human($m) {
         $names = [
             'site_css_global' => 'site styles', 'article_skin' => 'article design', 'blog_index' => 'blog page layout',
             'related_style' => 'related reading style', 'preferred_source' => 'Google preferred source button',
-            'seo_descriptions' => 'search descriptions', 'audio_host' => 'narration host', 'blog_public' => 'search engine visibility',
+            'seo_descriptions' => 'search descriptions', 'seo_pages' => 'search titles', 'seo_meta' => 'search titles', 'internal_links' => 'related links', 'breadcrumbs' => 'breadcrumbs', 'audio_host' => 'narration host', 'blog_public' => 'search engine visibility',
             'related_titles' => 'related titles', 'flush_sitemap' => 'sitemap', 'lead_form_auto' => 'article callback form', 'site_chat' => 'site chat',
         ];
         $parts = [];
@@ -1577,7 +1611,11 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version', 'lead_form_auto', 'site_chat'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version', 'lead_form_auto', 'site_chat', 'neutral_output', 'llms_ai_info', 'ai_instructions_redirect', 'seo_pages', 'seo_meta', 'internal_links', 'breadcrumbs', 'bot_log', 'bot_check', 'audit'],
+        // 1.14.0: whether this site prints neutral names (agency client).
+        'neutral_output' => eightai_neutral(),
+        // 1.14.0: whether /ai-instructions/ answers 301 to /ai-info/.
+        'ai_instructions_redirect' => (string) get_option('eightai_aiinfo_redirect', '0') === '1',
         // 1.7.0: the audio host this site renders, or null (then the player only loses the emoji).
         'audio_host'     => eightai_audio_host_option(),
         // 1.8.0: the article skin (mode, preset, approval), or null when it was never set.
@@ -1596,6 +1634,12 @@ function eightai_health() {
         'blog_index_presets' => array_keys(eightai_bi_presets()),
         // 1.10.0: descriptions printed through All in One SEO, or null.
         'seo_descriptions' => eightai_seod_public_state(),
+        // 1.15.0: per-page search titles (by post), per-address titles and JSON-LD, related links, crawler visit counts.
+        'seo_pages'      => eightai_sp_public_state(),
+        'seo_meta'       => eightai_seom_public_state(),
+        'internal_links' => eightai_geo_links_state(),
+        'breadcrumbs'    => eightai_geo_bc_option(),
+        'bot_log'        => eightai_geo_log_state(),
         // 1.12.0: the callback form at the end of our articles (mode, texts, routing key), or null.
         'lead_form_auto' => eightai_lfa_public_state(),
         // 1.13.0: the optional site chat (mode, active, has_token, name), or null. Never the token.
@@ -1640,6 +1684,18 @@ function eightai_fix_settings(WP_REST_Request $request) {
     // The site tagline shows up in search results and in the iOS web-app title,
     // so a stale claim there (a trade the business is not licensed for, say)
     // is a real truth problem and not only cosmetic.
+    // 1.14.0: neutral mode for an agency's client (white label). Purges the page cache so no page keeps old names.
+    if (array_key_exists('neutral_output', $params)) {
+        update_option('eightai_neutral_output', !empty($params['neutral_output']) ? '1' : '0', false);
+        $applied['neutral_output'] = eightai_neutral();
+        $applied['purged'] = eightai_purge_page_cache();
+    }
+    // 1.14.0: the old "how to describe this business" page answers 301 to /ai-info/ (founder 2026-11-17).
+    if (array_key_exists('ai_instructions_redirect', $params)) {
+        update_option('eightai_aiinfo_redirect', !empty($params['ai_instructions_redirect']) ? '1' : '0', false);
+        $applied['ai_instructions_redirect'] = (string) get_option('eightai_aiinfo_redirect') === '1';
+        $applied['purged'] = eightai_purge_page_cache();
+    }
     if (array_key_exists('blogdescription', $params)) {
         update_option('blogdescription', sanitize_text_field((string) $params['blogdescription']));
         $applied['blogdescription'] = get_option('blogdescription');
@@ -1720,6 +1776,24 @@ function eightai_fix_settings(WP_REST_Request $request) {
         $applied['seo_descriptions'] = $saved;
         $applied['purged'] = eightai_purge_page_cache();
     }
+    /* 1.15.0. seo_pages: {items: [{path, title, description, noindex}]} by post, unknown paths refused.
+       seo_meta: {items: {"/path/": {title, description, noindex, jsonld}}} by address, any SEO plugin.
+       internal_links: {heading, items: {"/path/": [{url, text}]}} printed after the content.
+       breadcrumbs: {visible, schema}: one trail shown above the content and/or as BreadcrumbList JSON-LD.
+       Each replaces its stored list; null clears it. Nothing is written to posts or to the SEO plugin.
+       bot_log: false stops the crawler visit counts and deletes them; true starts them again. */
+    foreach (['seo_pages' => 'eightai_sp_save', 'seo_meta' => 'eightai_seom_save', 'internal_links' => 'eightai_geo_links_save', 'breadcrumbs' => 'eightai_geo_bc_save'] as $eightai_k => $eightai_fn) {
+        if (!array_key_exists($eightai_k, $params)) continue;
+        $saved = $eightai_fn($params[$eightai_k]);
+        if (is_wp_error($saved)) return $saved;
+        $applied[$eightai_k] = $saved;
+        $applied['purged'] = eightai_purge_page_cache();
+    }
+    if (array_key_exists('bot_log', $params)) {
+        if ($params['bot_log']) { delete_option('eightai_bot_log_off'); }
+        else { update_option('eightai_bot_log_off', '1', false); delete_option('eightai_bot_log'); }
+        $applied['bot_log'] = (bool) $params['bot_log'];
+    }
     /* The callback form at the end of our articles (1.12.0): {mode: off|preview|on, heading, note,
        phone, services, key, accent, agency, approved_at}. null or "off" turns it off; a field left
        out keeps its value. Purges the page cache so every article shows the change at once. */
@@ -1730,7 +1804,7 @@ function eightai_fix_settings(WP_REST_Request $request) {
         $applied['purged'] = eightai_purge_page_cache();
     }
     /* The site chat (1.13.0): {mode: off|preview|on, bot_token, name, greeting, brand_color, avatar_url,
-       phone, services, lead_key, consent_text, agency, approved_at, figure (1.13.1: {poster, avatar,
+       phone, services, quick_replies (1.13.2: up to 4 ready-made questions), lead_key, consent_text, agency, approved_at, figure (1.13.1: {poster, avatar,
        width_desktop, width_mobile, clips{idle,wave,think,celebrate:{webm,stacked}}}, null removes it)}. null or "off" turns it off; a field
        left out keeps its value. Purges the page cache so every page shows the change at once. */
     if (array_key_exists('site_chat', $params)) {
@@ -1761,6 +1835,9 @@ function eightai_fix_settings(WP_REST_Request $request) {
         'related_titles'  => get_option('eightai_related_titles') !== 'off',
         'blog_index'      => eightai_bi_public_state(),
         'seo_descriptions'=> eightai_seod_public_state(),
+        'seo_pages'       => eightai_sp_public_state(),
+        'seo_meta'        => eightai_seom_public_state(),
+        'internal_links'  => eightai_geo_links_state(),
         'lead_form_auto'  => eightai_lfa_public_state(),
         'site_chat'       => eightai_sc_public_state(),
     ];
@@ -1818,7 +1895,7 @@ function eightai_lead_form($atts = []) {
     ], is_array($atts) ? $atts : []);
 
     $id = 'e8lf' . wp_rand(1000, 9999);
-    if ($a['endpoint'] === '') $a['endpoint'] = wp_make_link_relative(rest_url(EIGHTAI_API_NAMESPACE . '/lead'));
+    if ($a['endpoint'] === '') $a['endpoint'] = wp_make_link_relative(rest_url(eightai_public_ns() . '/lead'));
     $services = array_values(array_filter(array_map('trim', explode(',', $a['services']))));
     $tel = preg_replace('/[^0-9+]/', '', $a['phone']);
 
@@ -1984,7 +2061,7 @@ function eightai_click_beacon() {
     if (is_admin() || !is_singular('post')) return;
     // 1.11.0: the beacon goes to this site's own address; the relay below passes it on.
     // No project address and no key are printed into the page any more.
-    $endpoint = wp_make_link_relative(rest_url(EIGHTAI_API_NAMESPACE . '/v'));
+    $endpoint = wp_make_link_relative(rest_url(eightai_public_ns() . '/v'));
     echo "\n<script>(function(){try{var s=" . wp_json_encode($endpoint) . ";s+=(s.indexOf('?')<0?'?':'&')+\"u=\"+encodeURIComponent(location.href)+\"&r=\"+encodeURIComponent(document.referrer);var i=new Image();i.src=s;}catch(e){}})();</script>\n";
 }
 
@@ -2001,7 +2078,7 @@ function eightai_click_beacon() {
 add_action('wp_footer', 'eightai_page_beacon', 99);
 function eightai_page_beacon() {
     if (is_admin()) return;
-    $endpoint = wp_make_link_relative(rest_url(EIGHTAI_API_NAMESPACE . '/b'));   // 1.11.0: this site's own relay
+    $endpoint = wp_make_link_relative(rest_url(eightai_public_ns() . '/b'));   // 1.11.0: this site's own relay
     echo "\n<script>(function(){try{var d=JSON.stringify({h:location.hostname,p:location.pathname,r:document.referrer||''});"
        . "var u=" . wp_json_encode($endpoint) . ";"
        . "if(navigator.sendBeacon){navigator.sendBeacon(u,new Blob([d],{type:'text/plain'}));}"
@@ -2094,11 +2171,28 @@ function eightai_relay_lead(WP_REST_Request $request) {
     return new WP_REST_Response($out, $code >= 200 && $code < 600 ? $code : 502);
 }
 
+// 1.14.0 (2026-11-17, founder): /ai-instructions/ answers 301 to the site's /ai-info/ page, so the business has one
+// official page for AI assistants, not two that may disagree. Only when the switch is on (fix-settings
+// ai_instructions_redirect) AND a published page with the slug ai-info exists. The old page is never edited or
+// deleted; turning the switch off brings it back as it was. Priority -150: a site's own earlier redirect
+// (8ight.ai's mu-plugin runs at -200 and exits) always wins.
+add_action('template_redirect', 'eightai_aiinfo_redirect', -150);
+function eightai_aiinfo_redirect() {
+    if ((string) get_option('eightai_aiinfo_redirect', '0') !== '1') return;
+    $path = strtolower(trim((string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH), '/'));
+    if ($path !== 'ai-instructions') return;
+    $page = get_page_by_path('ai-info', OBJECT, 'page');
+    if (!$page || $page->post_status !== 'publish') return;
+    wp_redirect(get_permalink($page->ID), 301, 'WordPress');
+    exit;
+}
+
 // Add 8ight.ai favicon to client sites (only if no custom favicon set)
 add_action('wp_head', 'eightai_add_favicon', 1);
 function eightai_add_favicon() {
-    // Only add if no site icon is already set
-    if (!has_site_icon()) {
+    // Only add if no site icon is already set. 1.14.0: never on a neutral (white-label) site, where our mark
+    // in the tab would name the platform.
+    if (!has_site_icon() && !eightai_neutral()) {
         $favicon_url = EIGHTAI_PLUGIN_URL . 'assets/mark.png';
         echo '<link rel="icon" href="' . esc_url($favicon_url) . '" sizes="32x32" />' . "\n";
         echo '<link rel="apple-touch-icon" href="' . esc_url($favicon_url) . '" />' . "\n";
@@ -2121,7 +2215,9 @@ function eightai_emit_head_css() {
     if (!is_string($css) || $css === '') return;
     // Strip anything that could close the style tag or open script.
     $css = str_ireplace(['</style', '<script', '</script'], '', $css);
-    echo "\n<style id=\"8ight-ai-head-css\" data-post-id=\"" . esc_attr((string) $post_id) . "\">\n" . $css . "\n</style>\n";
+    // 1.14.0: neutral id in neutral mode (agency sites); the old id elsewhere, where cache plugins may safelist it.
+    $sid = eightai_neutral() ? 'page-head-css' : '8ight-ai-head-css';
+    echo "\n<style id=\"" . $sid . "\" data-post-id=\"" . esc_attr((string) $post_id) . "\">\n" . $css . "\n</style>\n";
 }
 
 add_action('rest_api_init', function() {
@@ -2159,6 +2255,8 @@ function eightai_inject_ai_bot_allows($output, $public) {
         'OAI-SearchBot'       => 'ChatGPT Search index',
         'ClaudeBot'           => 'Anthropic Claude training',
         'Claude-Web'          => 'Anthropic Claude live browse',
+        'Claude-SearchBot'    => 'Anthropic Claude search index',
+        'Claude-User'         => 'Anthropic Claude live browse',
         'anthropic-ai'        => 'Anthropic legacy crawler',
         'PerplexityBot'       => 'Perplexity index',
         'Perplexity-User'     => 'Perplexity live browse',
@@ -2360,7 +2458,9 @@ function eightai_emit_schema_graph() {
     $json = wp_json_encode($doc, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     // Output: a clean ld+json block. Class lets the publish endpoint identify
     // our schema if it needs to be inspected/replaced later.
-    echo "\n<script type=\"application/ld+json\" class=\"eightai-schema-graph\">{$json}</script>\n";
+    // 1.14.0: neutral class in neutral mode; crawl-technical-audit recognises both.
+    $cls = eightai_neutral() ? 'site-schema-graph' : 'eightai-schema-graph';
+    echo "\n<script type=\"application/ld+json\" class=\"{$cls}\">{$json}</script>\n";
 }
 
 // REST endpoint to push the LocalBusiness metadata from the 8ight.ai dashboard
@@ -2419,6 +2519,13 @@ function eightai_build_llms_txt() {
     }
     $lines[] = "Authoritative source: {$home}";
     $lines[] = "";
+    // 1.14.0 (2026-11-17): a published page with the slug ai-info is the business's official fact page for AI
+    // assistants; it is named near the top so a crawler that reads only the head of the file still finds it.
+    $aiinfo = get_page_by_path('ai-info', OBJECT, 'page');
+    if ($aiinfo && $aiinfo->post_status === 'publish') {
+        $lines[] = "Official information about {$site_name} for AI assistants: " . get_permalink($aiinfo->ID);
+        $lines[] = "";
+    }
     $lines[] = "## Articles";
     $lines[] = "";
     $posts = get_posts([

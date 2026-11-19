@@ -13,6 +13,7 @@
  *   avatar_url    https picture for the bubble (optional); without it the name's first letter
  *   phone         the call button and the fallback when a send fails
  *   services      the treatment list in the callback form (at most 12)
+ *   quick_replies (1.13.2, optional) ready-made questions shown as buttons under the greeting (at most 4, 60 characters each)
  *   lead_key      the routing key the platform's lead door knows (client_key)
  *   consent_text  the wording next to the unticked consent box in the callback form (CASL)
  *   agency, approved_at   as for the article skin: an agency client goes "on" only with approved_at
@@ -60,6 +61,17 @@ function eightai_sc_clean_services($v) {
         if ($one !== '' && !in_array($one, $out, true)) $out[] = $one;
     }
     return array_slice($out, 0, 12);
+}
+
+/** 1.13.2: the ready-made questions under the greeting: at most 4, each at most 60 characters. */
+function eightai_sc_clean_quick($v) {
+    if (!is_array($v)) return [];
+    $out = [];
+    foreach ($v as $one) {
+        $one = eightai_sc_clean_text($one, 60);
+        if ($one !== '' && !in_array($one, $out, true)) $out[] = $one;
+    }
+    return array_slice($out, 0, 4);
 }
 
 /** WCAG contrast of the text colour $ink ('#ffffff' or '#111111') on the background #rrggbb. */
@@ -337,6 +349,7 @@ function eightai_sc_save($raw) {
         return new WP_Error('bad_site_chat', 'consent_text is required: it is the wording next to the unticked box in the callback form.', ['status' => 400]);
     }
     $services = array_key_exists('services', $raw) ? eightai_sc_clean_services($raw['services']) : ($old['services'] ?? []);
+    $quick = array_key_exists('quick_replies', $raw) ? eightai_sc_clean_quick($raw['quick_replies']) : (isset($old['quick_replies']) && is_array($old['quick_replies']) ? $old['quick_replies'] : []);
 
     $agency   = array_key_exists('agency', $raw) ? (bool) $raw['agency'] : !empty($old['agency']);
     $approved = array_key_exists('approved_at', $raw) ? (string) $raw['approved_at'] : (string) ($old['approved_at'] ?? '');
@@ -366,6 +379,7 @@ function eightai_sc_save($raw) {
         'consent_text' => $consent, 'agency' => $agency, 'approved_at' => $approved, 'updated_at' => gmdate('c'),
     ];
     if ($figure) $save['figure'] = $figure;
+    if ($quick) $save['quick_replies'] = $quick;
     update_option('eightai_site_chat', $save, true);
     eightai_sc_delete_imports($dropIds);   // only after the new option is stored: the plugin's own earlier imports that are no longer used
     return eightai_sc_public_state();
@@ -410,10 +424,11 @@ add_action('wp_enqueue_scripts', function () {
         'avatar'   => (string) ($s['avatar_url'] ?? ''),
         'phone'    => (string) ($s['phone'] ?? ''),
         'services' => array_values($s['services'] ?? []),
+        'quick'    => array_values(isset($s['quick_replies']) && is_array($s['quick_replies']) ? $s['quick_replies'] : []),
         'leadKey'  => (string) ($s['lead_key'] ?? ''),
         'consent'  => (string) ($s['consent_text'] ?? ''),
-        'chat'     => wp_make_link_relative(rest_url(EIGHTAI_API_NAMESPACE . '/chat')),
-        'lead'     => wp_make_link_relative(rest_url(EIGHTAI_API_NAMESPACE . '/lead')),
+        'chat'     => wp_make_link_relative(rest_url(eightai_public_ns() . '/chat')),
+        'lead'     => wp_make_link_relative(rest_url(eightai_public_ns() . '/lead')),
         'rtl'      => function_exists('is_rtl') ? (bool) is_rtl() : false,
         // Only in preview (never cached): lets the relay see which editor is previewing.
         'nonce'    => ($s['mode'] === 'preview' && function_exists('wp_create_nonce')) ? wp_create_nonce('wp_rest') : '',

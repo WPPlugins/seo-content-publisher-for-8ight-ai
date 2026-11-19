@@ -1,5 +1,5 @@
 /*
- * Site chat for "SEO Content Publisher for 8ight.ai" (1.13.0, 2026-11-05, Nadav; optional corner figure 1.13.1, 2026-11-12).
+ * Site chat for "SEO Content Publisher for 8ight.ai" (1.13.0, 2026-11-05, Nadav; quick replies and links 1.13.2, 2026-11-17; optional corner figure 1.13.1, 2026-11-12).
  * Reads window.e8scConfig (set by the plugin). Talks ONLY to this site: the chat goes to cfg.chat and
  * the callback form to cfg.lead; the site passes both on. Every class and id starts with e8sc-.
  * Replies are drawn with textContent, never as HTML.
@@ -117,9 +117,41 @@
     function scrollDown() { list.scrollTop = list.scrollHeight; }
     function addMsg(role, text) {
       var row = el('div', 'e8sc-row e8sc-' + role);
-      var b = el('div', 'e8sc-msg', text); b.setAttribute('dir', 'auto');
+      var b = el('div', 'e8sc-msg'); b.setAttribute('dir', 'auto');
+      if (role === 'bot') linkify(b, text); else b.textContent = text;
       row.appendChild(b); list.appendChild(row); scrollDown();
       return row;
+    }
+    // 1.13.2: an https address in a reply becomes a link. Built from text nodes and <a> elements only,
+    // never from HTML; anything that is not a plain https URL stays text.
+    function linkify(node, text) {
+      text = String(text == null ? '' : text);
+      var re = /https:\/\/[^\s<>"'`]+/g, last = 0, m;
+      while ((m = re.exec(text))) {
+        var raw = m[0].replace(/[.,;:!?)\]]+$/, ''), ok = false;
+        try { var u = new URL(raw); ok = u.protocol === 'https:' && !u.username && !u.password; } catch (e) { ok = false; }
+        if (!ok) continue;
+        if (m.index > last) node.appendChild(doc.createTextNode(text.slice(last, m.index)));
+        var a = el('a', 'e8sc-link', raw.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''));
+        a.href = raw; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow';
+        node.appendChild(a);
+        last = m.index + raw.length; re.lastIndex = last;
+      }
+      if (last < text.length) node.appendChild(doc.createTextNode(text.slice(last)));
+    }
+    // 1.13.2: ready-made questions under the greeting. A press sends that question; they go away with the first message.
+    var quickBar = null;
+    function dropQuick() { if (quickBar) { quickBar.remove(); quickBar = null; } }
+    function addQuick() {
+      var q = cfg.quick;
+      if (!q || !q.length || quickBar) return;
+      quickBar = el('div', 'e8sc-quick'); quickBar.setAttribute('role', 'group'); quickBar.setAttribute('aria-label', 'Suggested questions');
+      q.forEach(function (t) {
+        var c = el('button', 'e8sc-chip', t); c.type = 'button';
+        c.addEventListener('click', function () { sendMessage(t); });
+        quickBar.appendChild(c);
+      });
+      list.appendChild(quickBar); scrollDown();
     }
     function addActions(row, p, ctaLabel, callLabel) {
       var bar = el('div', 'e8sc-actions');
@@ -153,6 +185,7 @@
       text = String(text || '').trim();
       if (!text || busy) return;
       busy = true; send.disabled = true;
+      dropQuick();
       addMsg('user', text);
       history.push({ role: 'user', content: text }); shown.push('Visitor: ' + text);
       typing(true);
@@ -422,6 +455,7 @@
         if (!list.childNodes.length) {
           var g = cfg.greeting || ('Hi! Ask me anything about ' + name + '.');
           addMsg('bot', g); shown.push(name + ': ' + g);
+          addQuick();
         }
         syncViewport();
         // Phones: the keyboard would cover the answer, so the panel gets focus, not the input.

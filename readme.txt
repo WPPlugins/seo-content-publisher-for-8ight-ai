@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.13.1
+Stable tag: 1.15.0
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -29,6 +29,23 @@ Site chat (optional, off by default). When the site owner turns the chat on, a s
 Site chat animated figure (optional, off by default, part of the site chat above). The site owner may choose a small animated character for the chat corner instead of the round bubble. It is made of media files only (a still image, an optional face image for the chat header, and short silent video clips: webp, png, mp4 or webm, up to 6 MB each and 20 MB in all). When the owner turns the figure on, the plugin downloads each file once from the address the owner gave and copies it into this site's own media library; after that the chat only uses the copies on this site, and nothing is loaded from any other address when a page is viewed. Only https addresses are accepted. The files are removed from the media library again when the figure is replaced or turned off. No code is ever loaded from those files: the script that plays and draws the clips is part of this plugin and loads from this site. The clips load after the page has finished loading, and not at all when the visitor's device asks for reduced motion.
 
 == Changelog ==
+
+= 1.15.0 =
+* Search titles and descriptions for the site's own pages (off by default). The platform can set, per page or per address, the title and description printed in the page's head, mark an address "noindex", and add one schema.org JSON-LD block to an address (for example the business's address and opening hours on the home page). Only what is printed changes: nothing is written to pages, posts or the SEO plugin's settings, and clearing the setting restores every page. Works with Yoast SEO, Rank Math, All in One SEO, or no SEO plugin.
+* Related links (off by default). The platform can set, per address, a short list of links to other pages of the same site, printed after the page content. No post is edited.
+* Breadcrumbs (off by default). The platform can switch on a breadcrumb trail above the page content, the matching BreadcrumbList JSON-LD, or both; the two are always built from the same trail.
+* Crawler visit counts. When a known search or AI crawler asks the site for a page, robots.txt or llms.txt, a counter for that crawler and that day goes up. Counts only: no visitor data, no addresses, nothing about people; 35 days are kept on the site and the platform reads them through the authenticated health route. The site owner's platform can switch it off, which also deletes the counts.
+* Two read-only checks for the platform: whether search and AI crawlers receive the same home page as a browser and what robots.txt tells each of them, and a list of the site's public pages with their internal links.
+* robots.txt: Claude-SearchBot and Claude-User are named alongside the other AI crawlers.
+
+= 1.14.0 =
+* Neutral mode for white-label sites: the visitor-facing relays, the per-page style id and the schema class use neutral names when the platform switches it on.
+* llms.txt names the site's official information page for AI assistants (slug ai-info) when one is published.
+* Optional 301 from /ai-instructions/ to /ai-info/ when the platform switches it on and the ai-info page is published.
+
+= 1.13.2 =
+* Site chat: ready-made questions. When the platform sets them for a site, up to four short questions appear as buttons under the greeting; pressing one sends that question, and the buttons go away once the conversation starts.
+* Site chat: an https address in a reply is now a link that opens in a new tab. Replies are still drawn as text; only plain https addresses become links.
 
 = 1.13.1 =
 * Site chat: an optional animated corner figure. When the platform sets a figure for a site, the chat's round bubble becomes a small character standing in the corner (a still image first, then short silent clips: idle, a wave when the greeting appears, thinking while a reply is on its way, and a celebration after a callback request is sent). Chrome and Firefox play a transparent webm; Safari, iPhone and iPad play a stacked H.264 clip painted into a transparent canvas, so no white box appears. The clips load only after the page has finished loading, and visitors who ask for reduced motion see the still image. Nothing changes on sites without a figure.
