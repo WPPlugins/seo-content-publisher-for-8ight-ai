@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.15.0
+ * Version: 1.15.1
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.15.0');
+define('EIGHTAI_VERSION', '1.15.1');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -50,6 +50,7 @@ require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-descriptions.php';
 require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-pages.php';
 // 1.15.0 (2026-11-19): search titles, descriptions, noindex and one JSON-LD block per address (any SEO plugin, archives too).
 require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-meta.php';
+// 1.15.1 (2026-11-20): per-address titles and descriptions also work with The SEO Framework and with themes that print the title through wp_title().
 // 1.15.0 (2026-11-19): crawler visit counts, /bot-check, /audit and related links after the content.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/geo-tools.php';
 // 1.12.0 (2026-11-05): the callback form at the end of our articles, off unless /fix-settings turns it on.

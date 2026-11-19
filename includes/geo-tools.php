@@ -242,7 +242,7 @@ function eightai_geo_audit($request) {
             }
         }
         $out['terms'] = $terms;
-        $out['seo_plugin'] = defined('WPSEO_VERSION') ? 'yoast' : (defined('RANK_MATH_VERSION') ? 'rank-math' : (defined('AIOSEO_VERSION') ? 'aioseo' : 'none'));
+        $out['seo_plugin'] = defined('WPSEO_VERSION') ? 'yoast' : (defined('RANK_MATH_VERSION') ? 'rank-math' : (defined('AIOSEO_VERSION') ? 'aioseo' : (defined('THE_SEO_FRAMEWORK_VERSION') ? 'the-seo-framework' : 'none')));
         $out['blog_public'] = (int) get_option('blog_public');
         $out['note'] = 'From the database. Pages drawn by a page builder or theme template may hold their text and links outside post content.';
     }

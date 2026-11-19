@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.15.0
+Stable tag: 1.15.1
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -29,6 +29,9 @@ Site chat (optional, off by default). When the site owner turns the chat on, a s
 Site chat animated figure (optional, off by default, part of the site chat above). The site owner may choose a small animated character for the chat corner instead of the round bubble. It is made of media files only (a still image, an optional face image for the chat header, and short silent video clips: webp, png, mp4 or webm, up to 6 MB each and 20 MB in all). When the owner turns the figure on, the plugin downloads each file once from the address the owner gave and copies it into this site's own media library; after that the chat only uses the copies on this site, and nothing is loaded from any other address when a page is viewed. Only https addresses are accepted. The files are removed from the media library again when the figure is replaced or turned off. No code is ever loaded from those files: the script that plays and draws the clips is part of this plugin and loads from this site. The clips load after the page has finished loading, and not at all when the visitor's device asks for reduced motion.
 
 == Changelog ==
+
+= 1.15.1 =
+* Search titles and descriptions per address now also work on sites that use The SEO Framework, and on themes that print the page title through wp_title(). Before, on those sites the title stayed unchanged and a second description tag was printed. Nothing changes on sites where the platform has not set titles.
 
 = 1.15.0 =
 * Search titles and descriptions for the site's own pages (off by default). The platform can set, per page or per address, the title and description printed in the page's head, mark an address "noindex", and add one schema.org JSON-LD block to an address (for example the business's address and opening hours on the home page). Only what is printed changes: nothing is written to pages, posts or the SEO plugin's settings, and clearing the setting restores every page. Works with Yoast SEO, Rank Math, All in One SEO, or no SEO plugin.

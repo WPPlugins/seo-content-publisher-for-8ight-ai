@@ -15,7 +15,7 @@
  *
  * Only what is printed changes: nothing is written to posts, post meta, or the SEO plugin's own
  * settings, so clearing the option restores every page exactly as it was. Works with Yoast SEO,
- * Rank Math, All in One SEO, and with no SEO plugin at all. Later pages of a list (page 2 and on),
+ * Rank Math, All in One SEO, The SEO Framework, and with no SEO plugin at all. Later pages of a list (page 2 and on),
  * feeds, the admin and the REST API are never touched.
  */
 
@@ -144,6 +144,18 @@ add_filter('wpseo_opengraph_title', 'eightai_seom_title', 99);
 add_filter('wpseo_twitter_title', 'eightai_seom_title', 99);
 add_filter('rank_math/frontend/title', 'eightai_seom_title', 99);
 add_filter('aioseo_title', 'eightai_seom_title', 99);
+// 1.15.1 (2026-11-20): themes without title-tag support (Divi) print the title through wp_title(),
+// which The SEO Framework fills at priority 9; this runs after it.
+add_filter('wp_title', 'eightai_seom_title', 99);
+// The SEO Framework (1.15.1): its own title (also used for its og:title and twitter:title) and description.
+// $args === null means the page being shown; any other call (admin columns, sitemaps) is left alone.
+foreach (['the_seo_framework_title_from_custom_field', 'the_seo_framework_title_from_generation'] as $eightai_seom_f) {
+    add_filter($eightai_seom_f, function ($t, $args = null) { return $args === null ? eightai_seom_title($t) : $t; }, 99, 2);
+}
+foreach (['the_seo_framework_custom_field_description', 'the_seo_framework_generated_description'] as $eightai_seom_f) {
+    add_filter($eightai_seom_f, function ($d, $args = null) { return $args === null ? eightai_seom_desc($d) : $d; }, 99, 2);
+}
+unset($eightai_seom_f);
 
 // The description.
 add_filter('wpseo_metadesc', 'eightai_seom_desc', 99);
@@ -190,7 +202,7 @@ add_filter('aioseo_robots_meta', function ($r) {
 add_action('wp_head', function () {
     $it = eightai_seom_for_request();
     if (!$it) return;
-    $has_seo = defined('WPSEO_VERSION') || defined('RANK_MATH_VERSION') || defined('AIOSEO_VERSION');
+    $has_seo = defined('WPSEO_VERSION') || defined('RANK_MATH_VERSION') || defined('AIOSEO_VERSION') || defined('THE_SEO_FRAMEWORK_VERSION');
     if (!$has_seo && !empty($it['description'])) {
         echo '<meta name="description" content="' . esc_attr($it['description']) . '" />' . "\n";
     }
