@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.15.2
+ * Version: 1.15.3
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.15.2');
+define('EIGHTAI_VERSION', '1.15.3');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -53,6 +53,8 @@ require_once EIGHTAI_PLUGIN_DIR . 'includes/seo-meta.php';
 // 1.15.1 (2026-11-20): per-address titles and descriptions also work with The SEO Framework and with themes that print the title through wp_title().
 // 1.15.0 (2026-11-19): crawler visit counts, /bot-check, /audit and related links after the content.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/geo-tools.php';
+// 1.15.3 (2026-11-22): the platform reads one public page through the plugin when the host turns its crawler away. Read only.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/page-text.php';
 // 1.12.0 (2026-11-05): the callback form at the end of our articles, off unless /fix-settings turns it on.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/lead-form-auto.php';
 // 1.13.0 (2026-11-05): the optional site chat, off unless /fix-settings turns it on.
@@ -238,6 +240,13 @@ function eightai_register_routes() {
     ]);
     register_rest_route(EIGHTAI_API_NAMESPACE, '/audit', [
         'methods' => 'GET', 'callback' => 'eightai_geo_audit', 'permission_callback' => 'eightai_auth',
+    ]);
+    // 1.15.3: one public page, as a signed-out visitor gets it, and robots.txt. Read only, nothing stored.
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/page-text', [
+        'methods' => 'GET', 'callback' => 'eightai_pt_page', 'permission_callback' => 'eightai_auth',
+    ]);
+    register_rest_route(EIGHTAI_API_NAMESPACE, '/page-text/robots', [
+        'methods' => 'GET', 'callback' => 'eightai_pt_robots', 'permission_callback' => 'eightai_auth',
     ]);
     register_rest_route(EIGHTAI_API_NAMESPACE, '/fix-settings', [
         'methods'             => 'POST',
@@ -1618,7 +1627,7 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version', 'lead_form_auto', 'site_chat', 'neutral_output', 'llms_ai_info', 'ai_instructions_redirect', 'seo_pages', 'seo_meta', 'internal_links', 'breadcrumbs', 'bot_log', 'bot_check', 'audit'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version', 'lead_form_auto', 'site_chat', 'neutral_output', 'llms_ai_info', 'ai_instructions_redirect', 'seo_pages', 'seo_meta', 'internal_links', 'breadcrumbs', 'bot_log', 'bot_check', 'audit', 'page_text'],
         // 1.14.0: whether this site prints neutral names (agency client).
         'neutral_output' => eightai_neutral(),
         // 1.14.0: whether /ai-instructions/ answers 301 to /ai-info/.
@@ -1647,6 +1656,8 @@ function eightai_health() {
         'internal_links' => eightai_geo_links_state(),
         'breadcrumbs'    => eightai_geo_bc_option(),
         'bot_log'        => eightai_geo_log_state(),
+        // 1.15.3: GET /page-text?id= and GET /page-text/robots exist on this site.
+        'page_text'      => true,
         // 1.12.0: the callback form at the end of our articles (mode, texts, routing key), or null.
         'lead_form_auto' => eightai_lfa_public_state(),
         // 1.13.0: the optional site chat (mode, active, has_token, name), or null. Never the token.

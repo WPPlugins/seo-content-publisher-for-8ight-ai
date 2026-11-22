@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.15.2
+Stable tag: 1.15.3
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -29,6 +29,9 @@ Site chat (optional, off by default). When the site owner turns the chat on, a s
 Site chat animated figure (optional, off by default, part of the site chat above). The site owner may choose a small animated character for the chat corner instead of the round bubble. It is made of media files only (a still image, an optional face image for the chat header, and short silent video clips: webp, png, mp4 or webm, up to 6 MB each and 20 MB in all). When the owner turns the figure on, the plugin downloads each file once from the address the owner gave and copies it into this site's own media library; after that the chat only uses the copies on this site, and nothing is loaded from any other address when a page is viewed. Only https addresses are accepted. The files are removed from the media library again when the figure is replaced or turned off. No code is ever loaded from those files: the script that plays and draws the clips is part of this plugin and loads from this site. The clips load after the page has finished loading, and not at all when the visitor's device asks for reduced motion.
 
 == Changelog ==
+
+= 1.15.3 =
+* Lets the 8ight website assistant read your public pages through the plugin when your host blocks crawlers. Reads only pages the public can already see; changes nothing on your site.
 
 = 1.15.2 =
 * The platform can move a post it published to a new address when the old address no longer matches the post's topic. Only the address changes; the old address answers with a permanent redirect to the new one, so links and search results keep working.
