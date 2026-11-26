@@ -299,3 +299,44 @@ add_action('wp_footer', function () {
     $js = eightai_nh_journal_asset('nh-journal.js');
     if ($js !== '' && stripos($js, '</script') === false) echo "\n<script id=\"ed-journal-js\">" . $js . "</script>\n";
 }, 100);
+
+// ---------------------------------------------------------------------------
+//  Clean summaries on the posts page (1.15.4, 2026-11-26)
+// ---------------------------------------------------------------------------
+// A theme that builds its listing summary from the start of the body printed the
+// article's own header text under each story ("By ... Published ... Listen to this
+// article Audio version"). For a post this plugin published and this preset dresses,
+// with no hand-written excerpt, the summary is the post's stored meta description.
+// Hand-written excerpts, the site's own posts and every other site are untouched.
+
+/** The clean summary for a post, or '' when the post is not one of ours under this preset. */
+function eightai_nh_editorial_summary($post) {
+    $post = get_post($post);
+    if (!$post || $post->post_type !== 'post' || trim((string) $post->post_excerpt) !== '') return '';
+    if (is_admin() || is_feed() || !function_exists('eightai_skin_for_post')) return '';
+    $s = eightai_skin_for_post($post);
+    if (!$s || ($s['preset'] ?? '') !== 'nh-editorial' || !empty($s['native'])) return '';
+    $d = trim(wp_strip_all_tags((string) get_post_meta($post->ID, '_yoast_wpseo_metadesc', true)));
+    if ($d === '') $d = trim(wp_strip_all_tags((string) get_post_meta($post->ID, 'rank_math_description', true)));
+    return $d;
+}
+
+// Themes that ask WordPress for the excerpt.
+add_filter('get_the_excerpt', function ($excerpt, $post = null) {
+    $d = eightai_nh_editorial_summary($post ?: get_post());
+    return $d !== '' ? $d : $excerpt;
+}, 20, 2);
+
+// Themes that trim the body themselves (wp_trim_words over the content) inside the loop.
+add_filter('wp_trim_words', function ($text, $num_words = 55, $more = '', $original = '') {
+    if (is_singular() || !in_the_loop()) return $text;
+    $post = get_post();
+    if (!$post) return $text;
+    $d = eightai_nh_editorial_summary($post);
+    if ($d === '') return $text;
+    // only the post's own body: letters and digits only, so curly quotes and entities match
+    $key = function ($h) { return substr(preg_replace('/[^a-z0-9]+/', '', strtolower(html_entity_decode(wp_strip_all_tags((string) $h), ENT_QUOTES, 'UTF-8'))), 0, 40); };
+    $orig = $key($original);
+    if (strlen($orig) < 20 || $orig !== $key($post->post_content)) return $text;
+    return $d;
+}, 20, 4);
