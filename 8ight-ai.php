@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.15.4
+ * Version: 1.15.5
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.15.4');
+define('EIGHTAI_VERSION', '1.15.5');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -61,6 +61,8 @@ require_once EIGHTAI_PLUGIN_DIR . 'includes/lead-form-auto.php';
 // 1.13.1 (2026-11-12): the site chat may take an optional animated corner figure (site_chat.figure).
 // 1.13.2 (2026-11-17): ready-made questions under the greeting (site_chat.quick_replies) and https addresses in replies become links.
 require_once EIGHTAI_PLUGIN_DIR . 'includes/site-chat.php';
+// 1.15.5 (2026-12-03): copy the site's own contact form submissions to the platform for counting, off unless /fix-settings turns it on.
+require_once EIGHTAI_PLUGIN_DIR . 'includes/form-relay.php';
 
 // ============================================================
 //  ACTIVATION / DEACTIVATION
@@ -1627,7 +1629,7 @@ function eightai_health() {
         'permalinks'     => get_option('permalink_structure') ?: 'plain',
         'site_url'       => home_url('/'),
         // 1.6.0: what this build accepts, so the platform need not parse versions.
-        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version', 'lead_form_auto', 'site_chat', 'neutral_output', 'llms_ai_info', 'ai_instructions_redirect', 'seo_pages', 'seo_meta', 'internal_links', 'breadcrumbs', 'bot_log', 'bot_check', 'audit', 'page_text'],
+        'features'       => ['seo_title', 'noindex', 'schemas', 'indexnow', 'audio_host', 'article_skin', 'keep_categories', 'preferred_source', 'related_style', 'related_titles', 'site_css_global', 'article_skin_native', 'set_categories', 'blog_index', 'seo_descriptions', 'php_version', 'lead_form_auto', 'form_relay', 'site_chat', 'neutral_output', 'llms_ai_info', 'ai_instructions_redirect', 'seo_pages', 'seo_meta', 'internal_links', 'breadcrumbs', 'bot_log', 'bot_check', 'audit', 'page_text'],
         // 1.14.0: whether this site prints neutral names (agency client).
         'neutral_output' => eightai_neutral(),
         // 1.14.0: whether /ai-instructions/ answers 301 to /ai-info/.
@@ -1660,6 +1662,8 @@ function eightai_health() {
         'page_text'      => true,
         // 1.12.0: the callback form at the end of our articles (mode, texts, routing key), or null.
         'lead_form_auto' => eightai_lfa_public_state(),
+        // 1.15.5: whether the site's own form submissions are copied to the platform for counting.
+        'form_relay'     => eightai_fr_public_state(),
         // 1.13.0: the optional site chat (mode, active, has_token, name), or null. Never the token.
         'site_chat'      => eightai_sc_public_state(),
     ]);
@@ -1815,6 +1819,10 @@ function eightai_fix_settings(WP_REST_Request $request) {
     /* The callback form at the end of our articles (1.12.0): {mode: off|preview|on, heading, note,
        phone, services, key, accent, agency, approved_at}. null or "off" turns it off; a field left
        out keeps its value. Purges the page cache so every article shows the change at once. */
+    /* 1.15.5: copy the site's own contact form submissions (Elementor Pro, Contact Form 7, WPForms) to the platform. true turns it on; false or null off. */
+    if (array_key_exists('form_relay', $params)) {
+        $applied['form_relay'] = eightai_fr_save($params['form_relay']);
+    }
     if (array_key_exists('lead_form_auto', $params)) {
         $saved = eightai_lfa_save($params['lead_form_auto']);
         if (is_wp_error($saved)) return $saved;
