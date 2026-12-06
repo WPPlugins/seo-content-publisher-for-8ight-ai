@@ -4,7 +4,7 @@ Tags: seo, content, ai, publishing, blog
 Requires at least: 5.8
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.15.5
+Stable tag: 1.15.6
 License: GPLv2 or later
 
 Connects your WordPress site to 8ight.ai. Automatically publishes SEO-optimized content to your site.
@@ -31,6 +31,10 @@ Site chat animated figure (optional, off by default, part of the site chat above
 Form counting (optional, off by default). When the site owner and the platform turn it on, each submission of this site's own contact forms (Elementor Pro forms, Contact Form 7 and WPForms) is also sent to the 8ight platform (https://zpxnmydnjdlfjqzrpngm.supabase.co/functions/v1/lead-capture), after the form plugin has accepted it, so the owner can see how many enquiries the website brings in. What is sent: the fields the visitor filled in (such as name, email, phone, website and message), the form's name and the page it was sent from. The form, its emails and its redirect are not changed. Nothing is sent while the setting is off.
 
 == Changelog ==
+
+= 1.15.6 =
+* Fixed: /llms.txt could redirect to the posts page on sites that use a separate posts page.
+* Fixed: on hosts that do not pass .txt addresses to WordPress, the search engine notification key is now saved as a real file, so new articles are announced.
 
 = 1.15.5 =
 * Optional form counting: when turned on, copies each submission of the site's own Elementor Pro, Contact Form 7 or WPForms form to the platform, so the owner can see how many enquiries the website brings in. Off by default; the forms themselves are unchanged.

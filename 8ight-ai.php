@@ -3,7 +3,7 @@
  * Plugin Name: SEO Content Publisher for 8ight.ai
  * Plugin URI: https://8ight.ai/wordpress-plugin/
  * Description: Connects your WordPress site to the 8ight.ai platform. Automatically publishes SEO-optimized content directly to your site.
- * Version: 1.15.5
+ * Version: 1.15.6
  * Author: 8ight.ai
  * Author URI: https://8ight.ai
  * License: GPL v2 or later
@@ -12,7 +12,7 @@
 
 if (!defined('ABSPATH')) exit;
 
-define('EIGHTAI_VERSION', '1.15.5');
+define('EIGHTAI_VERSION', '1.15.6');
 define('EIGHTAI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('EIGHTAI_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('EIGHTAI_API_NAMESPACE', '8ight-ai/v1');
@@ -2322,6 +2322,8 @@ add_filter('query_vars', function($vars) {
     return $vars;
 });
 
+// 1.15.6: priority 0, before core's redirect_canonical (10). On sites with a separate posts page that redirect added
+// a slash to /llms.txt and sent it to the posts page.
 add_action('template_redirect', function() {
     if (!get_query_var('eightai_llms')) return;
     header('Content-Type: text/plain; charset=utf-8');
@@ -2329,7 +2331,7 @@ add_action('template_redirect', function() {
     header('X-Robots-Tag: noindex'); // The .txt itself shouldn't appear in SERP.
     echo eightai_build_llms_txt();
     exit;
-});
+}, 0);
 
 // ============================================================
 //  NATIVE SCHEMA INJECTION (v1.0.8) — for sites WITHOUT Yoast / Rank Math
@@ -2638,6 +2640,14 @@ function eightai_indexnow_submit(array $urls, $why = '') {
                 'urlList'     => array_values($batch),
             ]),
         ]);
+        // 1.15.6: some hosts answer a missing .txt themselves, so the engines never see our key route and say 403.
+        // Then put the real proof file in the site root (it holds only the public key); the next send uses it.
+        if (!is_wp_error($r) && (int) wp_remote_retrieve_response_code($r) === 403 && !is_multisite()) {
+            $key_file = ABSPATH . $key . '.txt';
+            if (untrailingslashit(home_url()) === untrailingslashit(site_url()) && !file_exists($key_file) && wp_is_writable(ABSPATH)) {
+                file_put_contents($key_file, $key);
+            }
+        }
         $code = is_wp_error($r) ? 0 : (int) wp_remote_retrieve_response_code($r);
         $ok   = in_array($code, [200, 202], true);
         $out['batches'][] = [
